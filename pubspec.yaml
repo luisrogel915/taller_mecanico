@@ -46,6 +46,10 @@ dependencies:
   # Ya venía como dependencia transitiva de supabase_flutter.
   http: ^1.2.0
 
+  # Guarda los datos del taller que el usuario escribe al generar el recibo.
+  # Ya venía como dependencia transitiva de supabase_flutter.
+  shared_preferences: ^2.5.5
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

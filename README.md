@@ -76,12 +76,20 @@ en el `MaterialApp` de error.
 `lib/services/impresor_service.dart` lo abre con `printing`:
 
 - Menú **Generar recibo** en cada orden.
+- Antes de generar el PDF se abre un **diálogo con los datos del taller**
+  (nombre, NIT, dirección, teléfono y correo). El nombre es obligatorio.
+- Los datos guardados se **precargan** en el diálogo, así que solo hay que
+  editarlos si cambiaron.
+- La casilla **Recordar estos datos** (marcada por defecto) guarda lo escrito
+  con `shared_preferences` para no repetirlo en cada recibo. Si se desmarca, el
+  recibo sale con lo escrito pero lo que había guardado antes se conserva.
 - Vista previa + diálogo de impresión o guardado como PDF.
-- Incluye los datos del taller (editables en `lib/core/taller_config.dart`),
-  el cliente, el vehículo, el estado, el coste y la foto del vehículo.
+- Incluye los datos del taller, el cliente, el vehículo, el estado, el coste y
+  la foto del vehículo.
 
-> Edita `lib/core/taller_config.dart` y pon el nombre, NIT, dirección, teléfono
-> y correo reales del taller antes de imprimir el primer recibo.
+> No hay datos del taller escritos en el código: se preguntan cada vez que se
+> genera un recibo. `TallerConfig` (`lib/models/taller_config.dart`) es solo el
+> contenedor de esos valores.
 
 ### 5. Dictado por voz
 
@@ -120,13 +128,13 @@ lib/
 │   ├── app_exception.dart          Excepción tipada con mensaje en español
 │   ├── busqueda.dart               Normalización de texto para el buscador
 │   ├── lista_controller.dart       ListaController<T>: carga y refresco
-│   ├── taller_config.dart          Datos del taller que salen en el recibo
 │   └── theme.dart                  Tema Material 3 del taller
 ├── models/
 │   ├── cliente.dart                Cliente (tabla "Cliente")
 │   ├── vehiculo.dart               Vehiculo (tabla "vehiculos")
 │   ├── orden_de_trabajo.dart       OrdenDeTrabajo (tabla "orden_de_trabajo")
-│   └── estado_orden.dart           Enum de los estados de una orden
+│   ├── estado_orden.dart           Enum de los estados de una orden
+│   └── taller_config.dart          Datos del taller que salen en el recibo
 ├── services/
 │   ├── cliente_service.dart        CRUD de clientes
 │   ├── vehiculo_service.dart       CRUD de vehículos (con join a cliente)
@@ -135,6 +143,7 @@ lib/
 │   ├── imagen_service.dart         Abstracción de la selección de foto
 │   ├── impresor_service.dart       Abstracción de la impresión de PDF
 │   ├── recibo_service.dart         Generación del recibo en PDF
+│   ├── taller_service.dart         Guarda los datos del taller (shared_preferences)
 │   └── voz_service.dart            Abstracción del dictado por voz
 ├── screens/
 │   ├── home_screen.dart            NavigationBar + IndexedStack
@@ -146,6 +155,7 @@ lib/
     ├── app_snack.dart              SnackBars de éxito, error e info
     ├── buscador.dart               Campo de búsqueda en tiempo real
     ├── confirm_dialog.dart         Confirmación antes de acciones destructivas
+    ├── datos_taller_dialog.dart    Formulario de los datos del taller
     ├── mic_boton.dart              Botón de dictado por voz
     └── selector_foto.dart          Selector de foto (cámara o galería)
 ```
@@ -208,7 +218,7 @@ admite la eñe en los identificadores.
 
 ```powershell
 flutter analyze   # sin errores
-flutter test      # 50 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
+flutter test      # 57 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
 ```
 
 - `test/models_test.dart` — mapeo de filas, formato de fechas, enum de estado,
@@ -219,6 +229,8 @@ flutter test      # 50 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
   Incluye **tres pruebas de regresión** (clientes, vehículos y órdenes) que
   recorren el flujo real: botón de la pantalla → formulario → guardar → el
   registro nuevo aparece en la lista sin tocar nada.
+  El PDF se cubre con el diálogo de datos del taller: precarga de lo
+  guardado, cancelación, guardado de los datos y validación del nombre.
 - `test/supabase_live_test.dart` — pruebas opcionales contra la base de datos
   real. Se omiten salvo que se defina `SUPABASE_LIVE=1`:
 

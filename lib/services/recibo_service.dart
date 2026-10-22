@@ -4,8 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
-import '../core/taller_config.dart';
 import '../models/orden_de_trabajo.dart';
+import '../models/taller_config.dart';
 
 /// Genera el recibo en PDF de una orden de trabajo.
 ///
@@ -13,18 +13,22 @@ import '../models/orden_de_trabajo.dart';
 /// los trabajos realizados y el costo. La fuente por defecto del paquete
 /// `pdf` (Helvetica) cubre las tildes y la eñe del español.
 class ReciboService {
-  const ReciboService({this.config = TallerConfig.porDefecto});
-
-  /// Datos del taller que salen en el encabezado.
-  final TallerConfig config;
+  const ReciboService();
 
   /// Construye el PDF de la [orden] y devuelve sus bytes.
   ///
+  /// Los datos del taller se reciben en cada llamada porque los escribe el
+  /// usuario en el diálogo de datos del taller, y pueden cambiar de un
+  /// recibo a otro.
+  ///
   /// Si la foto del vehículo no se puede descargar, el recibo se genera
   /// igualmente sin ella: la foto es un extra, no un requisito.
-  Future<Uint8List> generarRecibo(OrdenDeTrabajo orden) async {
+  Future<Uint8List> generarRecibo(
+    OrdenDeTrabajo orden, {
+    required TallerConfig datos,
+  }) async {
     final foto = await _descargarFoto(orden.vehiculo?.fotoUrl);
-    return _construir(orden, foto: foto);
+    return _construir(orden, foto: foto, datos: datos);
   }
 
   /// Nombre sugerido del archivo al guardar o imprimir el recibo.
@@ -46,10 +50,14 @@ class ReciboService {
     }
   }
 
-  Future<Uint8List> _construir(OrdenDeTrabajo orden, {Uint8List? foto}) async {
+  Future<Uint8List> _construir(
+    OrdenDeTrabajo orden, {
+    Uint8List? foto,
+    required TallerConfig datos,
+  }) async {
     final documento = pw.Document(
       title: 'Recibo de orden de trabajo',
-      author: config.nombre,
+      author: datos.nombre,
     );
 
     final vehiculo = orden.vehiculo;
@@ -68,7 +76,7 @@ class ReciboService {
           ),
         ),
         build: (contexto) => [
-          _encabezado(orden),
+          _encabezado(orden, datos: datos),
           _bloque('Datos de la orden', [
             ['Fecha de ingreso', _fecha(orden.fechaDeIngreso)],
             ['Fecha de entrega', _fecha(orden.fechaDeEntrega)],
@@ -115,7 +123,7 @@ class ReciboService {
   }
 
   /// Encabezado con los datos del taller y el número de orden.
-  pw.Widget _encabezado(OrdenDeTrabajo orden) {
+  pw.Widget _encabezado(OrdenDeTrabajo orden, {required TallerConfig datos}) {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -128,14 +136,14 @@ class ReciboService {
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
                   pw.Text(
-                    config.nombre,
+                    datos.nombre,
                     style: pw.TextStyle(
                       fontSize: 18,
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
                   pw.SizedBox(height: 4),
-                  for (final linea in config.lineasContacto)
+                  for (final linea in datos.lineasContacto)
                     pw.Text(
                       linea,
                       style: const pw.TextStyle(

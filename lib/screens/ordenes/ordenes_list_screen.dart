@@ -7,12 +7,14 @@ import '../../models/orden_de_trabajo.dart';
 import '../../services/impresor_service.dart';
 import '../../services/orden_de_trabajo_service.dart';
 import '../../services/recibo_service.dart';
+import '../../services/taller_service.dart';
 import '../../services/vehiculo_service.dart';
 import '../../services/voz_service.dart';
 import '../../widgets/app_snack.dart';
 import '../../widgets/async_view.dart';
 import '../../widgets/buscador.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/datos_taller_dialog.dart';
 import 'orden_form_screen.dart';
 
 /// Listado de órdenes de trabajo.
@@ -24,6 +26,7 @@ class OrdenesListScreen extends StatefulWidget {
     this.vozService,
     this.reciboService,
     this.impresor,
+    this.tallerService,
   });
 
   /// Servicio de datos. Se crea uno por defecto si no se inyecta.
@@ -40,6 +43,11 @@ class OrdenesListScreen extends StatefulWidget {
 
   /// Apertura de la vista previa de impresión.
   final ImpresorService? impresor;
+
+  /// Guarda los datos del taller que se ponen en el recibo.
+  ///
+  /// Si es `null` se crea uno real con `shared_preferences`.
+  final TallerService? tallerService;
 
   @override
   State<OrdenesListScreen> createState() => OrdenesListScreenState();
@@ -58,6 +66,8 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
       widget.reciboService ?? const ReciboService();
   late final ImpresorService _impresor =
       widget.impresor ?? const PrintingImpresorService();
+  late final TallerService _tallerService =
+      widget.tallerService ?? SharedPreferencesTallerService();
 
   /// Datos de la lista. Se conservan en memoria para poder refrescarlos sin
   /// volver a montar la lista entera.
@@ -174,10 +184,24 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
     }
   }
 
-  /// Genera el recibo en PDF y abre la vista previa de impresión.
+  /// Pide los datos del taller y genera el recibo en PDF.
+  ///
+  /// Primero se abre el diálogo con los datos del taller: el usuario los
+  /// escribe (o edita los que quedaron guardados) y, si confirma, se genera
+  /// el PDF con esa información y se abre la vista previa de impresión.
   Future<void> _generarRecibo(OrdenDeTrabajo orden) async {
+    final resultado = await pedirDatosTaller(
+      context,
+      tallerService: _tallerService,
+    );
+    if (resultado == null) return;
+    if (!mounted) return;
+
     try {
-      final bytes = await _reciboService.generarRecibo(orden);
+      final bytes = await _reciboService.generarRecibo(
+        orden,
+        datos: resultado.config,
+      );
       if (!mounted) return;
       await _impresor.mostrar(
         bytes,

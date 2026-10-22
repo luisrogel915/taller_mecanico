@@ -4,12 +4,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:taller_mecanico/core/app_exception.dart';
 import 'package:taller_mecanico/core/busqueda.dart';
 import 'package:taller_mecanico/core/lista_controller.dart';
 import 'package:taller_mecanico/models/cliente.dart';
 import 'package:taller_mecanico/models/estado_orden.dart';
 import 'package:taller_mecanico/models/orden_de_trabajo.dart';
+import 'package:taller_mecanico/models/taller_config.dart';
 import 'package:taller_mecanico/models/vehiculo.dart';
 import 'package:taller_mecanico/screens/clientes/cliente_form_screen.dart';
 import 'package:taller_mecanico/screens/clientes/clientes_list_screen.dart';
@@ -21,6 +23,7 @@ import 'package:taller_mecanico/services/cliente_service.dart';
 import 'package:taller_mecanico/services/impresor_service.dart';
 import 'package:taller_mecanico/services/orden_de_trabajo_service.dart';
 import 'package:taller_mecanico/services/recibo_service.dart';
+import 'package:taller_mecanico/services/taller_service.dart';
 import 'package:taller_mecanico/services/vehiculo_service.dart';
 import 'package:taller_mecanico/services/voz_service.dart';
 import 'package:taller_mecanico/widgets/async_view.dart';
@@ -579,6 +582,7 @@ void main() {
               ),
             ]),
             impresor: impresor,
+            tallerService: TallerServiceEnMemoria(),
           ),
         ),
       );
@@ -589,6 +593,16 @@ void main() {
       await tester.tap(find.text('Generar recibo'));
       await tester.pumpAndSettle();
 
+      // Primero aparece el diálogo con los datos del taller.
+      expect(find.text('Datos del taller'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('datos-taller-nombre')),
+        'Taller Uno',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
+      await tester.pumpAndSettle();
+
       expect(impresor.bytes, isNotNull);
       expect(
         utf8.decode(impresor.bytes!.sublist(0, 4)),
@@ -596,6 +610,201 @@ void main() {
         reason: 'El recibo debe ser un PDF válido',
       );
       expect(impresor.nombre, 'recibo-orden-7.pdf');
+    });
+
+    testWidgets('el diálogo precarga los datos del taller guardados',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+            impresor: _FakeImpresor(),
+            tallerService: TallerServiceEnMemoria(
+              const TallerConfig(
+                nombre: 'Taller Guardado',
+                nit: 'NIT-123',
+                direccion: 'Calle 5',
+                telefono: '5555-5555',
+                correo: 'taller@taller.com',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Taller Guardado'), findsOneWidget);
+      expect(find.text('NIT-123'), findsOneWidget);
+      expect(find.text('Calle 5'), findsOneWidget);
+      expect(find.text('5555-5555'), findsOneWidget);
+    });
+
+    testWidgets('cancelar el diálogo no genera el recibo', (tester) async {
+      final impresor = _FakeImpresor();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+            impresor: impresor,
+            tallerService: TallerServiceEnMemoria(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Datos del taller'), findsNothing);
+      expect(impresor.bytes, isNull);
+    });
+
+    testWidgets('recordar guarda los datos del taller', (tester) async {
+      final impresor = _FakeImpresor();
+      final taller = TallerServiceEnMemoria();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+            impresor: impresor,
+            tallerService: taller,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('datos-taller-nombre')),
+        'Taller Uno',
+      );
+      await tester.enterText(
+        find.byKey(const Key('datos-taller-nit')),
+        'NIT-999',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
+      await tester.pumpAndSettle();
+
+      expect(taller.vecesGuardadas, 1);
+      expect(taller.config.nombre, 'Taller Uno');
+      expect(taller.config.nit, 'NIT-999');
+      expect(impresor.bytes, isNotNull);
+    });
+
+    testWidgets('desmarcar "Recordar" no guarda los datos del taller',
+        (tester) async {
+      final impresor = _FakeImpresor();
+      final taller = TallerServiceEnMemoria();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+            impresor: impresor,
+            tallerService: taller,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('datos-taller-nombre')),
+        'Taller Uno',
+      );
+      await tester.tap(find.byKey(const Key('datos-taller-recordar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
+      await tester.pumpAndSettle();
+
+      expect(taller.vecesGuardadas, 0);
+      expect(impresor.bytes, isNotNull);
+    });
+
+    testWidgets('exige el nombre del taller para generar el recibo',
+        (tester) async {
+      final impresor = _FakeImpresor();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+            impresor: impresor,
+            tallerService: TallerServiceEnMemoria(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('El nombre del taller es obligatorio'),
+        findsOneWidget,
+      );
+      expect(find.text('Datos del taller'), findsOneWidget);
+      expect(impresor.bytes, isNull);
     });
   });
 
@@ -610,6 +819,11 @@ void main() {
           marca: 'Toyota',
           modelo: 'Corolla',
         ),
+        datos: const TallerConfig(
+          nombre: 'Taller Uno',
+          nit: 'NIT-1',
+          telefono: '5555-5555',
+        ),
       );
 
       expect(bytes.length, greaterThan(500));
@@ -620,6 +834,45 @@ void main() {
         marca: 'Toyota',
         modelo: 'Corolla',
       )), 'recibo-orden-3.pdf');
+    });
+  });
+
+  group('TallerService', () {
+    test('guarda y recupera los datos del taller', () async {
+      SharedPreferences.setMockInitialValues({});
+      final servicio = SharedPreferencesTallerService();
+
+      final vacio = await servicio.cargar();
+      expect(vacio.nombre, '');
+      expect(vacio.nit, '');
+
+      await servicio.guardar(
+        const TallerConfig(
+          nombre: 'Taller Uno',
+          nit: 'NIT-1',
+          direccion: 'Calle 5',
+          telefono: '5555-5555',
+          correo: 'taller@taller.com',
+        ),
+      );
+
+      final guardado = await servicio.cargar();
+      expect(guardado.nombre, 'Taller Uno');
+      expect(guardado.nit, 'NIT-1');
+      expect(guardado.direccion, 'Calle 5');
+      expect(guardado.telefono, '5555-5555');
+      expect(guardado.correo, 'taller@taller.com');
+    });
+
+    test('el servicio en memoria conserva los datos', () async {
+      final servicio = TallerServiceEnMemoria();
+
+      expect((await servicio.cargar()).nombre, '');
+
+      await servicio.guardar(const TallerConfig(nombre: 'Taller Dos'));
+
+      expect((await servicio.cargar()).nombre, 'Taller Dos');
+      expect(servicio.vecesGuardadas, 1);
     });
   });
 
