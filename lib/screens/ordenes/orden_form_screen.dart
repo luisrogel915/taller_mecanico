@@ -1,0 +1,456 @@
+import 'package:flutter/material.dart';
+
+import '../../models/estado_orden.dart';
+import '../../models/orden_de_trabajo.dart';
+import '../../models/vehiculo.dart';
+import '../../services/orden_de_trabajo_service.dart';
+import '../../services/vehiculo_service.dart';
+import '../../services/voz_service.dart';
+import '../../widgets/app_snack.dart';
+import '../../widgets/mic_boton.dart';
+
+/// Formulario para crear o editar una orden de trabajo.
+///
+/// Devuelve la orden guardada mediante [Navigator.pop].
+class OrdenFormScreen extends StatefulWidget {
+  const OrdenFormScreen({
+    super.key,
+    this.orden,
+    this.ordenService,
+    this.vehiculoService,
+    this.vozService,
+  });
+
+  /// Orden a editar. `null` para crear una nueva.
+  final OrdenDeTrabajo? orden;
+
+  /// Servicio de datos de órdenes.
+  final OrdenDeTrabajoService? ordenService;
+
+  /// Servicio de datos de vehículos, usado para el selector.
+  final VehiculoService? vehiculoService;
+
+  /// Servicio de dictado por voz. Si es `null` se crea uno real.
+  final VozService? vozService;
+
+  @override
+  State<OrdenFormScreen> createState() => _OrdenFormScreenState();
+}
+
+class _OrdenFormScreenState extends State<OrdenFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late final OrdenDeTrabajoService _ordenService =
+      widget.ordenService ?? OrdenDeTrabajoService();
+  late final VehiculoService _vehiculoService =
+      widget.vehiculoService ?? VehiculoService();
+  late final VozService _vozService = widget.vozService ?? SpeechToTextVozService();
+
+  /// `true` cuando el servicio de voz se creó aquí y hay que liberarlo.
+  late final bool _vozPropia = widget.vozService == null;
+
+  late final TextEditingController _costo = TextEditingController(
+    text: widget.orden == null ? '' : _formatearCosto(widget.orden!.costo),
+  );
+  late final TextEditingController _descripcion = TextEditingController(
+    text: widget.orden?.descripcionDelCaso ?? '',
+  );
+
+  /// Vehículos disponibles para el selector.
+  late Future<List<Vehiculo>> _vehiculos;
+
+  /// Vehículo seleccionado actualmente.
+  int? _vehiculoId;
+
+  /// Estado de la orden.
+  late EstadoOrden _estado = widget.orden?.estado ?? EstadoOrden.pendiente;
+
+  /// Fecha de ingreso del vehículo.
+  ///
+  /// En una orden nueva se propone la fecha de hoy. Al editar, se mantiene el
+  /// valor que viene de la base de datos (o `null` si la columna venía vacía,
+  /// para no persistir una fecha que el usuario nunca confirmó).
+  late DateTime? _fechaIngreso =
+      widget.orden == null ? DateTime.now() : widget.orden?.fechaDeIngreso;
+
+  /// Fecha de entrega, opcional.
+  late DateTime? _fechaEntrega = widget.orden?.fechaDeEntrega;
+
+  /// Texto que había en la descripción antes de empezar a dictar.
+  ///
+  /// Sirve para que cada resultado del micrófono reemplace el fragmento
+  /// dictado, en vez de ir acumulando duplicados.
+  String? _baseDictado;
+
+  bool _guardando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _vehiculoId = widget.orden?.vehiculoId;
+    _vehiculos = _vehiculoService.obtenerVehiculos();
+  }
+
+  @override
+  void dispose() {
+    _costo.dispose();
+    _descripcion.dispose();
+    if (_vozPropia) _vozService.dispose();
+    super.dispose();
+  }
+
+  bool get _esEdicion => widget.orden != null;
+
+  Future<void> _elegirFechaIngreso() async {
+    final primero = DateTime(2000);
+    final ultimo = DateTime.now().add(const Duration(days: 365));
+
+    final fecha = await showDatePicker(
+      context: context,
+      // La fecha puede venir de la base de datos fuera de este rango, y
+      // showDatePicker exige que initialDate esté dentro de [firstDate,
+      // lastDate]. Por eso se acota antes de abrirlo.
+      initialDate: _acotarFecha(_fechaIngreso ?? DateTime.now(), primero, ultimo),
+      firstDate: primero,
+      lastDate: ultimo,
+      helpText: 'Fecha de ingreso',
+    );
+    if (fecha != null && mounted) {
+      setState(() => _fechaIngreso = fecha);
+    }
+  }
+
+  Future<void> _elegirFechaEntrega() async {
+    final primero = DateTime(2000);
+    final ultimo = DateTime.now().add(const Duration(days: 365 * 5));
+
+    final fecha = await showDatePicker(
+      context: context,
+      initialDate: _acotarFecha(_fechaEntrega ?? DateTime.now(), primero, ultimo),
+      firstDate: primero,
+      lastDate: ultimo,
+      helpText: 'Fecha de entrega',
+    );
+    if (fecha != null && mounted) {
+      setState(() => _fechaEntrega = fecha);
+    }
+  }
+
+  /// Mantiene una fecha dentro del rango admitido por el selector.
+  static DateTime _acotarFecha(DateTime fecha, DateTime primero, DateTime ultimo) {
+    if (fecha.isBefore(primero)) return primero;
+    if (fecha.isAfter(ultimo)) return ultimo;
+    return fecha;
+  }
+
+  Future<void> _guardar() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    if (_vehiculoId == null) {
+      AppSnack.info(context, 'Selecciona el vehículo de la orden');
+      return;
+    }
+
+    if (_fechaIngreso == null) {
+      AppSnack.info(context, 'Selecciona la fecha de ingreso');
+      return;
+    }
+
+    if (_fechaEntrega != null && _fechaEntrega!.isBefore(_fechaIngreso!)) {
+      AppSnack.info(
+        context,
+        'La fecha de entrega no puede ser anterior al ingreso',
+      );
+      return;
+    }
+
+    setState(() => _guardando = true);
+
+    final orden = OrdenDeTrabajo(
+      id: widget.orden?.id,
+      vehiculoId: _vehiculoId!,
+      fechaDeIngreso: _fechaIngreso,
+      estado: _estado,
+      costo: double.parse(_costo.text.trim().replaceAll(',', '.')),
+      fechaDeEntrega: _fechaEntrega,
+      descripcionDelCaso:
+          _descripcion.text.trim().isEmpty ? null : _descripcion.text.trim(),
+    );
+
+    try {
+      final guardado = _esEdicion
+          ? await _ordenService.actualizarOrden(orden)
+          : await _ordenService.guardarOrden(orden);
+
+      if (!mounted) return;
+
+      // El mensaje de éxito lo muestra el listado, que es quien recarga los
+      // datos al volver de este formulario.
+      Navigator.of(context).pop(guardado);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _guardando = false);
+      AppSnack.error(context, e);
+    }
+  }
+
+  /// Guarda el texto que había en la descripción al empezar a dictar.
+  void _alCambiarEstadoVoz(bool escuchando) {
+    if (!escuchando) return;
+    _baseDictado = _descripcion.text.trim();
+  }
+
+  /// Añade el texto reconocido por el micrófono a la descripción.
+  ///
+  /// El texto dictado se **añade** al final de lo que ya había escrito, sin
+  /// borrar nada de lo que el usuario escribió a mano.
+  void _agregarTextoDictado(String texto) {
+    final base = _baseDictado ?? '';
+    final separado = base.isEmpty ? '' : '$base ';
+    final nuevo = '$separado$texto';
+
+    _descripcion.value = TextEditingValue(
+      text: nuevo,
+      selection: TextSelection.collapsed(offset: nuevo.length),
+    );
+  }
+
+  /// Formatea el costo para mostrarlo en el campo de texto.
+  ///
+  /// No se redondea a 2 decimales: la columna `costo` es `numeric` y truncar
+  /// aquí modificaría el dato real al guardar sin que el usuario lo cambie.
+  static String _formatearCosto(double valor) {
+    if (valor == valor.roundToDouble()) {
+      return valor.toStringAsFixed(0);
+    }
+    return valor.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_esEdicion ? 'Editar orden' : 'Nueva orden'),
+      ),
+      body: SafeArea(
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            children: [
+              FutureBuilder<List<Vehiculo>>(
+                future: _vehiculos,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Vehículo *',
+                        prefixIcon: Icon(Icons.directions_car_outlined),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: LinearProgressIndicator(),
+                      ),
+                    );
+                  }
+
+                  if (snapshot.hasError) {
+                    return InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Vehículo *',
+                        prefixIcon: Icon(Icons.directions_car_outlined),
+                        errorText: 'No se pudieron cargar los vehículos',
+                      ),
+                      child: TextButton.icon(
+                        onPressed: () => setState(() {
+                          _vehiculos = _vehiculoService.obtenerVehiculos();
+                        }),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: const Text('Reintentar'),
+                      ),
+                    );
+                  }
+
+                  final vehiculos = snapshot.data ?? [];
+                  if (vehiculos.isEmpty) {
+                    return const InputDecorator(
+                      decoration: InputDecoration(
+                        labelText: 'Vehículo *',
+                        prefixIcon: Icon(Icons.directions_car_outlined),
+                        errorText:
+                            'Primero registra un vehículo en la pestaña Vehículos',
+                      ),
+                      child: SizedBox.shrink(),
+                    );
+                  }
+
+                  // No se muta el estado dentro del build: se calcula en una
+                  // variable local el valor que realmente existe en la lista.
+                  final ids = vehiculos.map((v) => v.id).toSet();
+                  final vehiculoSeleccionado =
+                      (_vehiculoId != null && ids.contains(_vehiculoId))
+                          ? _vehiculoId
+                          : null;
+
+                  return DropdownButtonFormField<int>(
+                    initialValue: vehiculoSeleccionado,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Vehículo *',
+                      prefixIcon: Icon(Icons.directions_car_outlined),
+                    ),
+                    items: vehiculos
+                        .map(
+                          (vehiculo) => DropdownMenuItem(
+                            value: vehiculo.id,
+                            child: Text(
+                              '${vehiculo.marca} ${vehiculo.modelo} · ${vehiculo.placa}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (valor) => setState(() => _vehiculoId = valor),
+                    validator: (valor) =>
+                        valor == null ? 'Selecciona el vehículo' : null,
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<EstadoOrden>(
+                initialValue: _estado,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Estado *',
+                  prefixIcon: Icon(Icons.flag_outlined),
+                ),
+                items: EstadoOrden.values
+                    .map(
+                      (estado) => DropdownMenuItem(
+                        value: estado,
+                        child: Text(estado.etiqueta),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (valor) {
+                  if (valor != null) setState(() => _estado = valor);
+                },
+              ),
+              const SizedBox(height: 16),
+              _SelectorFecha(
+                etiqueta: 'Fecha de ingreso *',
+                fecha: _fechaIngreso,
+                onTap: _elegirFechaIngreso,
+              ),
+              const SizedBox(height: 16),
+              _SelectorFecha(
+                etiqueta: 'Fecha de entrega',
+                fecha: _fechaEntrega,
+                onTap: _elegirFechaEntrega,
+                onLimpiar: () => setState(() => _fechaEntrega = null),
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _costo,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Costo *',
+                  prefixIcon: Icon(Icons.payments_outlined),
+                  helperText: 'Escribe 0 si aún no se cotiza',
+                ),
+                validator: (valor) {
+                  final texto = valor?.trim().replaceAll(',', '.') ?? '';
+                  if (texto.isEmpty) return 'El costo es obligatorio';
+                  final costo = double.tryParse(texto);
+                  if (costo == null) return 'Ingresa un número válido';
+                  if (costo < 0) return 'El costo no puede ser negativo';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _descripcion,
+                textCapitalization: TextCapitalization.sentences,
+                maxLines: 4,
+                decoration: InputDecoration(
+                  labelText: 'Descripción del caso',
+                  prefixIcon: const Icon(Icons.description_outlined),
+                  alignLabelWithHint: true,
+                  suffixIcon: MicBoton(
+                    servicio: _vozService,
+                    onTexto: _agregarTextoDictado,
+                    onEstadoCambiado: _alCambiarEstadoVoz,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 28),
+              FilledButton(
+                onPressed: _guardando ? null : _guardar,
+                child: _guardando
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(_esEdicion ? 'Guardar cambios' : 'Registrar orden'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Campo que muestra una fecha y abre el selector al pulsarlo.
+class _SelectorFecha extends StatelessWidget {
+  const _SelectorFecha({
+    required this.etiqueta,
+    required this.fecha,
+    required this.onTap,
+    this.onLimpiar,
+  });
+
+  final String etiqueta;
+  final DateTime? fecha;
+  final VoidCallback onTap;
+  final VoidCallback? onLimpiar;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: etiqueta,
+          prefixIcon: const Icon(Icons.event_outlined),
+          suffixIcon: onLimpiar == null
+              ? const Icon(Icons.expand_more_rounded)
+              : IconButton(
+                  onPressed: onLimpiar,
+                  icon: const Icon(Icons.clear_rounded),
+                  tooltip: 'Quitar fecha',
+                ),
+        ),
+        child: Text(
+          fecha == null
+              ? 'Sin fecha'
+              : '${fecha!.day.toString().padLeft(2, '0')}/'
+                  '${fecha!.month.toString().padLeft(2, '0')}/${fecha!.year}',
+          style: tema.textTheme.bodyLarge?.copyWith(
+            color: fecha == null
+                ? tema.colorScheme.onSurfaceVariant
+                : tema.colorScheme.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
+}

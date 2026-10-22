@@ -1,0 +1,1054 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:taller_mecanico/core/app_exception.dart';
+import 'package:taller_mecanico/core/busqueda.dart';
+import 'package:taller_mecanico/core/lista_controller.dart';
+import 'package:taller_mecanico/models/cliente.dart';
+import 'package:taller_mecanico/models/estado_orden.dart';
+import 'package:taller_mecanico/models/orden_de_trabajo.dart';
+import 'package:taller_mecanico/models/vehiculo.dart';
+import 'package:taller_mecanico/screens/clientes/cliente_form_screen.dart';
+import 'package:taller_mecanico/screens/clientes/clientes_list_screen.dart';
+import 'package:taller_mecanico/screens/ordenes/orden_form_screen.dart';
+import 'package:taller_mecanico/screens/ordenes/ordenes_list_screen.dart';
+import 'package:taller_mecanico/screens/vehiculos/vehiculo_form_screen.dart';
+import 'package:taller_mecanico/screens/vehiculos/vehiculos_list_screen.dart';
+import 'package:taller_mecanico/services/cliente_service.dart';
+import 'package:taller_mecanico/services/impresor_service.dart';
+import 'package:taller_mecanico/services/orden_de_trabajo_service.dart';
+import 'package:taller_mecanico/services/recibo_service.dart';
+import 'package:taller_mecanico/services/vehiculo_service.dart';
+import 'package:taller_mecanico/services/voz_service.dart';
+import 'package:taller_mecanico/widgets/async_view.dart';
+
+void main() {
+  group('ListaController', () {
+    test('conserva los datos mientras recarga', () async {
+      var llamadas = 0;
+      final controller = ListaController<String>(
+        cargar: () async {
+          llamadas++;
+          return ['dato'];
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.recargar();
+      expect(controller.hayDatos, isTrue);
+      expect(controller.datos, ['dato']);
+
+      await controller.recargar();
+      expect(llamadas, 2);
+      expect(controller.datos, ['dato']);
+      expect(controller.refrescando, isFalse);
+    });
+
+    test('guarda el error de una recarga fallida', () async {
+      final controller = ListaController<String>(
+        cargar: () async => throw const AppException('falló'),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.recargar();
+
+      expect(controller.error, isNotNull);
+      expect(controller.cargando, isFalse);
+      expect(controller.hayDatos, isFalse);
+    });
+
+    test('ignora una segunda carga mientras la primera está en curso', () async {
+      var llamadas = 0;
+      final completer = Completer<List<String>>();
+      final controller = ListaController<String>(
+        cargar: () {
+          llamadas++;
+          return completer.future;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      final primera = controller.recargar();
+      final segunda = controller.recargar();
+
+      expect(llamadas, 1);
+
+      completer.complete(['dato']);
+      await primera;
+      await segunda;
+
+      expect(controller.datos, ['dato']);
+    });
+  });
+
+  group('AsyncView', () {
+    testWidgets('muestra CircularProgressIndicator mientras carga',
+        (tester) async {
+      final completer = Completer<List<Cliente>>();
+      final controller = ListaController<Cliente>(
+        cargar: () => completer.future,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AsyncView<Cliente>(
+              controller: controller,
+              builder: (context, datos) => const Text('Datos cargados'),
+            ),
+          ),
+        ),
+      );
+
+      controller.recargar();
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      completer.complete([_cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz')]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Datos cargados'), findsOneWidget);
+    });
+
+    testWidgets('muestra el mensaje de error cuando la carga falla',
+        (tester) async {
+      final completer = Completer<List<Cliente>>();
+      final controller = ListaController<Cliente>(
+        cargar: () => completer.future,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AsyncView<Cliente>(
+              controller: controller,
+              builder: (context, datos) => const Text('Datos cargados'),
+            ),
+          ),
+        ),
+      );
+
+      controller.recargar();
+      completer.completeError(const AppException('No se pudo leer la tabla'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No se pudo cargar la información'), findsOneWidget);
+      expect(find.text('No se pudo leer la tabla'), findsOneWidget);
+    });
+
+    testWidgets('muestra el estado vacío cuando no hay resultados',
+        (tester) async {
+      final controller = ListaController<Cliente>(
+        cargar: () async => const <Cliente>[],
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AsyncView<Cliente>(
+              controller: controller,
+              emptyBuilder: (_) => const Text('Sin clientes'),
+              builder: (context, datos) => const Text('Datos cargados'),
+            ),
+          ),
+        ),
+      );
+      controller.recargar();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sin clientes'), findsOneWidget);
+      expect(find.text('Datos cargados'), findsNothing);
+    });
+
+    testWidgets('ofrece reintentar cuando la carga falla', (tester) async {
+      var intentos = 0;
+      final controller = ListaController<Cliente>(
+        cargar: () async => throw const AppException('fallo'),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AsyncView<Cliente>(
+              controller: controller,
+              onRetry: () => intentos++,
+              builder: (context, datos) => const Text('Datos cargados'),
+            ),
+          ),
+        ),
+      );
+
+      controller.recargar();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Reintentar'));
+      await tester.pump();
+
+      expect(intentos, 1);
+    });
+  });
+
+  group('Búsqueda', () {
+    test('normaliza mayúsculas y acentos', () {
+      expect(normalizarTexto('Pérez'), 'perez');
+      expect(normalizarTexto('ÁNGEL'), 'angel');
+      expect(normalizarTexto('Añejo'), 'anejo');
+    });
+
+    test('encuentra ignorando acentos y mayúsculas', () {
+      expect(
+        coincideConBusqueda('perez', ['Luis Pérez']),
+        isTrue,
+      );
+      expect(
+        coincideConBusqueda('PEREZ', ['Luis Pérez']),
+        isTrue,
+      );
+      expect(
+        coincideConBusqueda('ruiz', ['Luis Pérez']),
+        isFalse,
+      );
+      expect(
+        coincideConBusqueda('', ['Luis Pérez']),
+        isTrue,
+        reason: 'Una búsqueda vacía debe mostrar todo',
+      );
+    });
+  });
+
+  group('ClientesListScreen', () {
+    testWidgets('lista los clientes cargados', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ClientesListScreen(
+            servicio: _FakeClienteService(clientes: [
+              _cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz'),
+              _cliente(id: 2, nombre: 'Luis', apellido: 'Pérez'),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ana Ruiz'), findsOneWidget);
+      expect(find.text('Luis Pérez'), findsOneWidget);
+    });
+
+    testWidgets('muestra el mensaje de lista vacía', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ClientesListScreen(
+            servicio: _FakeClienteService(clientes: const []),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Aún no hay clientes'), findsOneWidget);
+    });
+
+    testWidgets('muestra el error cuando la consulta falla', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ClientesListScreen(
+            servicio: _FakeClienteService(fallido: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('No se pudo cargar la información'), findsOneWidget);
+      expect(find.text('No se pudo leer los clientes'), findsOneWidget);
+    });
+
+    testWidgets('pide confirmación antes de eliminar un cliente',
+        (tester) async {
+      final servicio = _FakeClienteService(
+        clientes: [_cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz')],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(home: ClientesListScreen(servicio: servicio)),
+      );
+      await tester.pumpAndSettle();
+
+      // Cancelar no debe borrar nada.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Eliminar cliente'), findsOneWidget);
+
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.eliminados, isEmpty);
+
+      // Confirmar sí borra.
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.eliminados, [1]);
+    });
+
+    testWidgets('filtra en tiempo real sin distinguir acentos',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ClientesListScreen(
+            servicio: _FakeClienteService(clientes: [
+              _cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz'),
+              _cliente(id: 2, nombre: 'Luis', apellido: 'Pérez'),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'perez');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Luis Pérez'), findsOneWidget);
+      expect(find.text('Ana Ruiz'), findsNothing);
+
+      // El botón de limpiar deja la lista completa otra vez.
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ana Ruiz'), findsOneWidget);
+      expect(find.text('Luis Pérez'), findsOneWidget);
+    });
+
+    testWidgets('el cliente nuevo aparece en la lista tras guardarlo',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      final servicio = _FakeClienteService();
+
+      await tester.pumpWidget(
+        MaterialApp(home: ClientesListScreen(servicio: servicio)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Aún no hay clientes'), findsOneWidget);
+
+      // Abrir el formulario con el botón de la pantalla.
+      await tester.tap(find.text('Nuevo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nuevo cliente'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'Carlos');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Gómez');
+      await tester.enterText(find.byType(TextFormField).at(2), '3009998888');
+
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+
+      // La lista se recarga sola: el registro nuevo ya está visible.
+      expect(find.text('Carlos Gómez'), findsOneWidget);
+      expect(find.text('Aún no hay clientes'), findsNothing);
+    });
+  });
+
+  group('VehiculosListScreen', () {
+    testWidgets('el vehículo nuevo aparece en la lista tras guardarlo',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      final vehiculoService = _FakeVehiculoService();
+      final clienteService = _FakeClienteService(
+        clientes: [_cliente(id: 9, nombre: 'Ana', apellido: 'Ruiz')],
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VehiculosListScreen(
+            servicio: vehiculoService,
+            clienteService: clienteService,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Aún no hay vehículos'), findsOneWidget);
+
+      await tester.tap(find.text('Nuevo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nuevo vehículo'), findsOneWidget);
+
+      // Seleccionar el propietario del vehículo.
+      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ana Ruiz').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'Toyota');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Corolla');
+      await tester.enterText(find.byType(TextFormField).at(2), '2019');
+      await tester.enterText(find.byType(TextFormField).at(3), 'ABC123');
+
+      await tester.tap(find.text('Registrar vehículo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Toyota Corolla'), findsOneWidget);
+      expect(find.text('Aún no hay vehículos'), findsNothing);
+    });
+
+    testWidgets('filtra por placa en tiempo real', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VehiculosListScreen(
+            servicio: _FakeVehiculoService([
+              _vehiculo(marca: 'Toyota', modelo: 'Corolla', placa: 'ABC123'),
+              _vehiculo(marca: 'Mazda', modelo: '3', placa: 'XYZ789'),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'xyz');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mazda 3'), findsOneWidget);
+      expect(find.text('Toyota Corolla'), findsNothing);
+    });
+  });
+
+  group('OrdenesListScreen', () {
+    testWidgets('muestra las órdenes con su vehículo', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 1,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+              _orden(
+                id: 2,
+                estado: EstadoOrden.entregado,
+                marca: 'Mazda',
+                modelo: '3',
+              ),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Toyota Corolla'), findsOneWidget);
+      expect(find.text('Mazda 3'), findsOneWidget);
+    });
+
+    testWidgets('filtra las órdenes por estado', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 1,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+              _orden(
+                id: 2,
+                estado: EstadoOrden.entregado,
+                marca: 'Mazda',
+                modelo: '3',
+              ),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilterChip, 'Pendiente'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Toyota Corolla'), findsOneWidget);
+      expect(find.text('Mazda 3'), findsNothing);
+    });
+
+    testWidgets('combina la búsqueda con el filtro de estado', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 1,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+              _orden(
+                id: 2,
+                estado: EstadoOrden.entregado,
+                marca: 'Mazda',
+                modelo: '3',
+              ),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.widgetWithText(FilterChip, 'Pendiente'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'mazda');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mazda 3'), findsNothing);
+      expect(find.text('Toyota Corolla'), findsNothing);
+      expect(
+        find.text('No hay órdenes en este estado'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('la orden nueva aparece en la lista tras guardarla',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      final ordenService = _FakeOrdenService(vehiculos: [_vehiculo()]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: ordenService,
+            vehiculoService: _FakeVehiculoService([_vehiculo()]),
+            vozService: VozServiceSimulado(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Aún no hay órdenes de trabajo'), findsOneWidget);
+
+      await tester.tap(find.text('Nueva'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nueva orden'), findsOneWidget);
+
+      // Seleccionar el vehículo de la orden.
+      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Toyota Corolla · ABC123').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextFormField).first, '150000');
+      await tester.tap(find.text('Registrar orden'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Toyota Corolla'), findsOneWidget);
+      expect(find.text('Aún no hay órdenes de trabajo'), findsNothing);
+    });
+
+    testWidgets('genera el recibo en PDF de la orden', (tester) async {
+      final impresor = _FakeImpresor();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+            impresor: impresor,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      expect(impresor.bytes, isNotNull);
+      expect(
+        utf8.decode(impresor.bytes!.sublist(0, 4)),
+        '%PDF',
+        reason: 'El recibo debe ser un PDF válido',
+      );
+      expect(impresor.nombre, 'recibo-orden-7.pdf');
+    });
+  });
+
+  group('ReciboService', () {
+    test('genera un PDF con los datos de la orden', () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+        ),
+      );
+
+      expect(bytes.length, greaterThan(500));
+      expect(utf8.decode(bytes.sublist(0, 4)), '%PDF');
+      expect(ReciboService.nombreArchivo(_orden(
+        id: 3,
+        estado: EstadoOrden.enProceso,
+        marca: 'Toyota',
+        modelo: 'Corolla',
+      )), 'recibo-orden-3.pdf');
+    });
+  });
+
+  group('ClienteFormScreen', () {
+    testWidgets('valida los campos obligatorios', (tester) async {
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(servicio: _FakeClienteService()),
+      );
+
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('El nombre es obligatorio'), findsOneWidget);
+      expect(find.text('El apellido es obligatorio'), findsOneWidget);
+      expect(find.text('El teléfono es obligatorio'), findsOneWidget);
+    });
+
+    testWidgets('rechaza un correo con formato inválido', (tester) async {
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(servicio: _FakeClienteService()),
+      );
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'Ana');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Ruiz');
+      await tester.enterText(find.byType(TextFormField).at(2), '3001234567');
+      await tester.enterText(find.byType(TextFormField).at(3), 'correo-malo');
+
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ingresa un correo válido'), findsOneWidget);
+    });
+
+    testWidgets('guarda el cliente con los datos del formulario',
+        (tester) async {
+      final servicio = _FakeClienteService();
+
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(servicio: servicio),
+      );
+
+      await tester.enterText(find.byType(TextFormField).at(0), 'Ana');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Ruiz');
+      await tester.enterText(find.byType(TextFormField).at(2), '3001234567');
+      await tester.enterText(find.byType(TextFormField).at(3), 'ana@correo.com');
+
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.guardados, hasLength(1));
+      expect(servicio.guardados.single.nombre, 'Ana');
+      expect(servicio.guardados.single.apellido, 'Ruiz');
+      expect(servicio.guardados.single.telefono, '3001234567');
+      expect(servicio.guardados.single.correo, 'ana@correo.com');
+    });
+
+    testWidgets('prellena los campos al editar', (tester) async {
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(
+          servicio: _FakeClienteService(),
+          cliente: _cliente(
+            id: 9,
+            nombre: 'Ana',
+            apellido: 'Ruiz',
+            telefono: '3001234567',
+            correo: 'ana@correo.com',
+          ),
+        ),
+      );
+
+      expect(find.text('Editar cliente'), findsOneWidget);
+      expect(find.text('Ana'), findsOneWidget);
+      expect(find.text('Ruiz'), findsOneWidget);
+    });
+  });
+
+  group('OrdenFormScreen', () {
+    testWidgets('no trunca el costo al editar', (tester) async {
+      final vehiculo = _vehiculo();
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          orden: OrdenDeTrabajo(
+            id: 1,
+            vehiculoId: 3,
+            fechaDeIngreso: DateTime(2026, 3, 14),
+            estado: EstadoOrden.pendiente,
+            costo: 1234.567,
+            vehiculo: vehiculo,
+          ),
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([vehiculo]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      expect(
+        find.text('1234.567'),
+        findsOneWidget,
+        reason: 'La columna costo es numeric: redondear a 2 decimales '
+            'modificaría el dato real al guardar',
+      );
+    });
+
+    testWidgets('exige un vehículo válido antes de guardar', (tester) async {
+      // Superficie amplia: con la de por defecto (800x600) el botón de
+      // guardar queda fuera del viewport y el ListView no lo monta.
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      expect(
+        find.text('Primero registra un vehículo en la pestaña Vehículos'),
+        findsOneWidget,
+      );
+
+      // Con el costo rellenado la validación del formulario pasa y el
+      // guardián de "selecciona el vehículo" es el que avisa.
+      await tester.enterText(find.byType(TextFormField).first, '150000');
+      await tester.tap(find.text('Registrar orden'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Selecciona el vehículo de la orden'), findsOneWidget);
+    });
+
+    testWidgets('añade el texto dictado a la descripción del caso',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      final voz = VozServiceSimulado()
+        ..textoSimulado = 'el motor hace ruido strange';
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: voz,
+        ),
+      );
+
+      // Escribir a mano primero: el dictado no debe borrarlo.
+      await tester.enterText(
+        find.byType(TextFormField).last,
+        'Se entrega hoy.',
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.mic_rounded));
+      await tester.pumpAndSettle();
+
+      expect(voz.escucho, isTrue);
+      expect(
+        find.text('Se entrega hoy. el motor hace ruido strange'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('oculta el micrófono si el servicio de voz no está disponible',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(hayVoz: false),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.mic_rounded), findsNothing);
+    });
+  });
+
+  group('VehiculoFormScreen', () {
+    testWidgets('valida los campos obligatorios', (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        VehiculoFormScreen(
+          vehiculoService: _FakeVehiculoService(),
+          clienteService: _FakeClienteService(
+            clientes: [_cliente(id: 9, nombre: 'Ana', apellido: 'Ruiz')],
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Registrar vehículo'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('La marca es obligatoria'), findsOneWidget);
+      expect(find.text('El modelo es obligatorio'), findsOneWidget);
+      expect(find.text('El año es obligatorio'), findsOneWidget);
+      expect(find.text('La placa es obligatoria'), findsOneWidget);
+    });
+  });
+}
+
+/// Superficie de prueba amplia: con la de por defecto (800x600) los botones
+/// de abajo quedan fuera del viewport y el [ListView] no los monta.
+void _superficieAmplia(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1000, 2000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
+/// Abre [formulario] sobre una ruta, como en el flujo real de la app.
+Future<void> _abrirFormulario(WidgetTester tester, Widget formulario) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => formulario),
+              ),
+              child: const Text('Abrir'),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  await tester.tap(find.text('Abrir'));
+  await tester.pumpAndSettle();
+}
+
+Cliente _cliente({
+  required int id,
+  required String nombre,
+  required String apellido,
+  String telefono = '3001234567',
+  String? correo,
+}) {
+  return Cliente(
+    id: id,
+    nombre: nombre,
+    apellido: apellido,
+    telefono: telefono,
+    correo: correo,
+  );
+}
+
+OrdenDeTrabajo _orden({
+  required int id,
+  required EstadoOrden estado,
+  required String marca,
+  required String modelo,
+}) {
+  return OrdenDeTrabajo(
+    id: id,
+    vehiculoId: 3,
+    fechaDeIngreso: DateTime(2026, 3, 14),
+    estado: estado,
+    costo: 450000,
+    vehiculo: _vehiculo(marca: marca, modelo: modelo),
+  );
+}
+
+Vehiculo _vehiculo({
+  String marca = 'Toyota',
+  String modelo = 'Corolla',
+  String placa = 'ABC123',
+}) {
+  return Vehiculo(
+    id: 3,
+    clienteId: 9,
+    modelo: modelo,
+    marca: marca,
+    anio: 2019,
+    placa: placa,
+    cliente: Cliente(
+      id: 9,
+      nombre: 'Ana',
+      apellido: 'Ruiz',
+      telefono: '3001234567',
+    ),
+  );
+}
+
+/// ClienteService falso: no toca la red y devuelve datos en memoria.
+class _FakeClienteService extends ClienteService {
+  _FakeClienteService({
+    List<Cliente> clientes = const [],
+    this.fallido = false,
+  }) : clientes = List<Cliente>.of(clientes);
+
+  final List<Cliente> clientes;
+  final bool fallido;
+
+  /// Registros que se intentaron guardar.
+  final List<Cliente> guardados = [];
+
+  /// Ids de los clientes que se intentaron eliminar.
+  final List<int> eliminados = [];
+
+  int _siguienteId = 1000;
+
+  @override
+  Future<List<Cliente>> obtenerClientes() async {
+    if (fallido) {
+      throw const AppException('No se pudo leer los clientes');
+    }
+    return List<Cliente>.of(clientes);
+  }
+
+  @override
+  Future<Cliente> guardarCliente(Cliente cliente) async {
+    final guardado = cliente.copyWith(id: _siguienteId++);
+    clientes.insert(0, guardado);
+    guardados.add(guardado);
+    return guardado;
+  }
+
+  @override
+  Future<void> eliminarCliente(int id) async {
+    eliminados.add(id);
+  }
+}
+
+/// VehiculoService falso: no toca la red y devuelve datos en memoria.
+class _FakeVehiculoService extends VehiculoService {
+  _FakeVehiculoService([List<Vehiculo>? vehiculos])
+      : vehiculos = List<Vehiculo>.of(vehiculos ?? const []);
+
+  final List<Vehiculo> vehiculos;
+
+  /// Vehículos que se intentaron guardar.
+  final List<Vehiculo> guardados = [];
+
+  int _siguienteId = 2000;
+
+  @override
+  Future<List<Vehiculo>> obtenerVehiculos() async =>
+      List<Vehiculo>.of(vehiculos);
+
+  @override
+  Future<Vehiculo> guardarVehiculo(Vehiculo vehiculo) async {
+    final guardado = vehiculo.copyWith(id: _siguienteId++);
+    vehiculos.insert(0, guardado);
+    guardados.add(guardado);
+    return guardado;
+  }
+
+  @override
+  Future<Vehiculo> actualizarVehiculo(
+    Vehiculo vehiculo, {
+    bool quitarFoto = false,
+  }) async {
+    guardados.add(vehiculo);
+    return vehiculo;
+  }
+}
+
+/// OrdenDeTrabajoService falso: no toca la red y devuelve datos en memoria.
+class _FakeOrdenService extends OrdenDeTrabajoService {
+  _FakeOrdenService({
+    List<OrdenDeTrabajo> ordenes = const [],
+    this.vehiculos = const [],
+  }) : ordenes = List<OrdenDeTrabajo>.of(ordenes);
+
+  final List<OrdenDeTrabajo> ordenes;
+
+  /// Vehículos disponibles, para resolver el join como hace el servicio real.
+  final List<Vehiculo> vehiculos;
+
+  /// Órdenes que se intentaron guardar o actualizar.
+  final List<OrdenDeTrabajo> guardadas = [];
+
+  int _siguienteId = 3000;
+
+  @override
+  Future<List<OrdenDeTrabajo>> obtenerOrdenes() async =>
+      ordenes.map(_conVehiculo).toList();
+
+  /// Adjunta el vehículo de la orden, igual que el join del servicio real.
+  OrdenDeTrabajo _conVehiculo(OrdenDeTrabajo orden) {
+    if (orden.vehiculo != null) return orden;
+
+    for (final vehiculo in vehiculos) {
+      if (vehiculo.id == orden.vehiculoId) {
+        return orden.copyWith(vehiculo: vehiculo);
+      }
+    }
+    return orden;
+  }
+
+  @override
+  Future<OrdenDeTrabajo> guardarOrden(OrdenDeTrabajo orden) async {
+    final guardada = orden.copyWith(id: _siguienteId++);
+    ordenes.insert(0, guardada);
+    guardadas.add(orden);
+    return guardada;
+  }
+
+  @override
+  Future<OrdenDeTrabajo> actualizarOrden(OrdenDeTrabajo orden) async {
+    guardadas.add(orden);
+    return orden;
+  }
+}
+
+/// Impresor falso: guarda los bytes en vez de abrir el diálogo del sistema.
+class _FakeImpresor implements ImpresorService {
+  Uint8List? bytes;
+  String? nombre;
+
+  @override
+  Future<void> mostrar(Uint8List bytes, {required String nombre}) async {
+    this.bytes = bytes;
+    this.nombre = nombre;
+  }
+}

@@ -1,0 +1,250 @@
+# Taller Mecánico
+
+App Flutter (Material 3) para gestionar un taller mecánico sobre Supabase
+(PostgreSQL): **clientes**, **vehículos** y **órdenes de trabajo**.
+
+---
+
+## Puesta en marcha
+
+1. Instala las dependencias:
+
+   ```powershell
+   flutter pub get
+   ```
+
+2. Configura la conexión. Copia `.env.example` como `.env` y completa:
+
+   ```ini
+   SUPABASE_URL=https://<tu-proyecto>.supabase.co
+   SUPABASE_ANON_KEY=<tu clave pública publishable / anon>
+   ```
+
+   > La URL debe ser **completa**. Solo con el identificador del proyecto
+   > (`abc123`) la app no puede conectarse y muestra una pantalla de error
+   > explicativa al arrancar.
+
+   > Usa siempre la clave pública. La clave `service_role` se salta las
+   > políticas RLS y nunca debe ir dentro de la app.
+
+3. Aplica las políticas RLS. Abre `supabase/schema.sql` en el **SQL Editor** de
+   Supabase y ejecuta el bloque 2 (el bloque 1 es solo diagnóstico, el bloque 3
+   es el de las fotos del vehículo y el bloque 4 son notas de seguridad).
+
+4. Ejecuta la app:
+
+   ```powershell
+   flutter run
+   ```
+
+---
+
+## Mejoras implementadas
+
+### 1. Refresco automático de los listados
+
+Cada listado usa un `ListaController<T>` (`lib/core/lista_controller.dart`), un
+`ChangeNotifier` que separa la carga inicial del refresco:
+
+- **Primera carga:** spinner a pantalla completa.
+- **Recargas posteriores:** se conservan los datos ya cargados, así que la lista
+  no parpadea ni pierde la posición del scroll.
+- **Error al recargar:** los datos previos siguen visibles y se avisa con un
+  `SnackBar` con botón **Reintentar**.
+- Tras guardar o eliminar, el listado se recarga solo. El mensaje de éxito lo
+  muestra el listado (no el formulario), que es quien sabe que ya recargó.
+- Al cambiar de pestaña, `HomeScreen` pide al módulo que vuelve a verse que
+  recargue (por eso los `State` de los listados son públicos).
+
+### 2. Banner de depuración desactivado
+
+`debugShowCheckedModeBanner: false` en `lib/main.dart`, tanto en la app como
+en el `MaterialApp` de error.
+
+### 3. Buscador en tiempo real
+
+`lib/widgets/buscador.dart` filtra **en el dispositivo**, sin esperas:
+
+- Normaliza el texto sin acentos y sin mayúsculas (`lib/core/busqueda.dart`),
+  así que `perez` encuentra `Pérez`.
+- En órdenes se combina con el filtro por estado.
+- Tiene botón para limpiar la búsqueda.
+
+### 4. Recibo en PDF
+
+`lib/services/recibo_service.dart` genera el PDF con el paquete `pdf` y
+`lib/services/impresor_service.dart` lo abre con `printing`:
+
+- Menú **Generar recibo** en cada orden.
+- Vista previa + diálogo de impresión o guardado como PDF.
+- Incluye los datos del taller (editables en `lib/core/taller_config.dart`),
+  el cliente, el vehículo, el estado, el coste y la foto del vehículo.
+
+> Edita `lib/core/taller_config.dart` y pon el nombre, NIT, dirección, teléfono
+> y correo reales del taller antes de imprimir el primer recibo.
+
+### 5. Dictado por voz
+
+Solo en el campo **Descripción del caso** de las órdenes:
+
+- El botón de micrófono aparece si el reconocimiento de voz está disponible;
+  si el dispositivo no lo tiene, el botón se oculta.
+- El texto reconocido se **añade** al final de lo que ya habías escrito, sin
+  borrarlo.
+
+### 6. Foto del vehículo
+
+- Se elige con la cámara o la galería y **se sube al almacenamiento al
+  guardar**, no al elegir: si cancelas el formulario no quedan archivos
+  huérfanos.
+- Bucket de Supabase Storage: `fotos-vehiculos` (público).
+- El listado muestra una miniatura; si la foto no carga, sale un icono de
+  coche en su lugar.
+- Al reemplazar la foto, la anterior se borra del bucket.
+
+**Pasos en Supabase (SQL Editor):** ejecuta el bloque 3 de
+`supabase/schema.sql`. Añade la columna `foto_url` a `vehiculos`, crea el bucket
+`fotos-vehiculos` y sus políticas de `storage.objects`.
+
+> La app funciona igual sin ese bloque: `Vehiculo.toMap()` omite `foto_url`
+> cuando es `null`, así que solo se pierde la foto.
+
+---
+
+## Estructura del proyecto
+
+```
+lib/
+├── main.dart                       Inicializa Supabase y monta MaterialApp
+├── core/
+│   ├── app_exception.dart          Excepción tipada con mensaje en español
+│   ├── busqueda.dart               Normalización de texto para el buscador
+│   ├── lista_controller.dart       ListaController<T>: carga y refresco
+│   ├── taller_config.dart          Datos del taller que salen en el recibo
+│   └── theme.dart                  Tema Material 3 del taller
+├── models/
+│   ├── cliente.dart                Cliente (tabla "Cliente")
+│   ├── vehiculo.dart               Vehiculo (tabla "vehiculos")
+│   ├── orden_de_trabajo.dart       OrdenDeTrabajo (tabla "orden_de_trabajo")
+│   └── estado_orden.dart           Enum de los estados de una orden
+├── services/
+│   ├── cliente_service.dart        CRUD de clientes
+│   ├── vehiculo_service.dart       CRUD de vehículos (con join a cliente)
+│   ├── orden_de_trabajo_service.dart  CRUD de órdenes (con join anidado)
+│   ├── almacenamiento_service.dart Subida y borrado de fotos en Storage
+│   ├── imagen_service.dart         Abstracción de la selección de foto
+│   ├── impresor_service.dart       Abstracción de la impresión de PDF
+│   ├── recibo_service.dart         Generación del recibo en PDF
+│   └── voz_service.dart            Abstracción del dictado por voz
+├── screens/
+│   ├── home_screen.dart            NavigationBar + IndexedStack
+│   ├── clientes/                   Listado y formulario de clientes
+│   ├── vehiculos/                  Listado y formulario de vehículos
+│   └── ordenes/                    Listado y formulario de órdenes
+└── widgets/
+    ├── async_view.dart             AsyncView<T>: carga / error / vacío / datos
+    ├── app_snack.dart              SnackBars de éxito, error e info
+    ├── buscador.dart               Campo de búsqueda en tiempo real
+    ├── confirm_dialog.dart         Confirmación antes de acciones destructivas
+    ├── mic_boton.dart              Botón de dictado por voz
+    └── selector_foto.dart          Selector de foto (cámara o galería)
+```
+
+### Decisiones de diseño
+
+- **Sin gestor de estado.** Solo `StatefulWidget` + `FutureBuilder` y un
+  `ChangeNotifier` propio (`ListaController<T>`). El genérico `AsyncView<T>`
+  evita repetir la misma lógica de estados en cada pantalla.
+- **Las versiones de los paquetes están fijadas por el SDK** (Flutter 3.41.1 /
+  Dart 3.11.0): `pdf 3.12.0`, `printing 5.14.3`, `speech_to_text 7.4.0` e
+  `image_picker 1.2.4`. Las versiones más nuevas exigen Dart ≥ 3.12 y no
+  resolverían.
+- **`dependency_overrides: image: 4.10.2`.** `image 4.11.0` llama a
+  `ZLibDecoder.decodeLazy()`, que solo existe en `archive >= 4.1.0`, pero
+  `pdf 3.12.0` limita `archive` a `< 4.1.0`: la combinación que resuelve pub
+  no compila. Se puede quitar el override en cuanto `pdf 3.13.1` (que ya
+  admite `archive < 5.0.0`) sea compatible con el Dart del proyecto.
+- **`fromMap` / `toMap`** para mapear filas de PostgreSQL (nunca `fromJson`).
+- **`id` se omite cuando es `null`.** Enviar `id: null` explícito hace que
+  PostgreSQL violaría el `NOT NULL` en vez de usar la secuencia.
+- **Los datos no se alteran al abrir un formulario.** `costo` no se redondea a
+  2 decimales (la columna es `numeric`) y una `fecha_de_ingreso` vacía se
+  mantiene vacía en vez de convertirse en la fecha de hoy.
+- **Borrado con confirmación** y comprobación de que la fila se borró de
+  verdad: con RLS restrictivo, PostgREST responde `200` con un array vacío y
+  sin error.
+- **Errores tipados.** Cada servicio envuelve los `PostgrestException` en un
+  `AppException` con un mensaje en español (permisos RLS, clave foránea,
+  duplicados, tabla inexistente…). El código de error real (`42501`, `23502`,
+  `23503`, `23505`, `PGRST116`) se lee del cuerpo JSON de la respuesta, que
+  PostgREST devuelve aunque el estado HTTP sea `401`.
+- **Joins con recursos embebidos** de PostgREST:
+  - `vehiculos?select=*,Cliente(id,nombre,apellido,telefono)`
+  - `orden_de_trabajo?select=*,vehiculos(*,Cliente(id,nombre,apellido))`
+- **Fechas en `YYYY-MM-DD`** (las columnas son de tipo `date`).
+- **El enum `estado_orden`** de PostgreSQL se refleja en `EstadoOrden`; solo
+  se envían `pendiente`, `en_proceso` y `entregado`.
+
+---
+
+## Esquema de la base de datos
+
+| Tabla                | Columnas                                                                    |
+|----------------------|-----------------------------------------------------------------------------|
+| `Cliente`            | `id`, `nombre`, `apellido`, `telefono`, `correo`, `direccion`, `created_at`  |
+| `vehiculos`          | `id`, `cliente_id`, `modelo`, `marca`, `año`, `placa`, `foto_url`, `created_at` |
+| `orden_de_trabajo`   | `id`, `vehiculo_id`, `fecha_de_ingreso`, `estado`, `costo`, `fecha_de_entrega`, `descripcion_del_caso`, `created_at` |
+
+`estado` usa el enum `estado_orden` (`pendiente`, `en_proceso`, `entregado`).
+La columna del año se llama `año` en PostgreSQL y `anio` en Dart, porque Dart no
+admite la eñe en los identificadores.
+
+`foto_url` es opcional y guarda la URL pública de la foto en el bucket
+`fotos-vehiculos` (ver bloque 3 de `supabase/schema.sql`).
+
+---
+
+## Pruebas
+
+```powershell
+flutter analyze   # sin errores
+flutter test      # 50 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
+```
+
+- `test/models_test.dart` — mapeo de filas, formato de fechas, enum de estado,
+  omisión del `id`, joins embebidos.
+- `test/widget_test.dart` — estados de `AsyncView`, `ListaController`,
+  normalización de la búsqueda, validaciones de formulario, listados, filtro por
+  estado, confirmación de borrado, generación del PDF y dictado por voz.
+  Incluye **tres pruebas de regresión** (clientes, vehículos y órdenes) que
+  recorren el flujo real: botón de la pantalla → formulario → guardar → el
+  registro nuevo aparece en la lista sin tocar nada.
+- `test/supabase_live_test.dart` — pruebas opcionales contra la base de datos
+  real. Se omiten salvo que se defina `SUPABASE_LIVE=1`:
+
+  ```powershell
+  $env:SUPABASE_LIVE = "1"
+  $env:SUPABASE_URL = "https://<tu-proyecto>.supabase.co"
+  $env:SUPABASE_ANON_KEY = "<anon key>"
+  flutter test test/supabase_live_test.dart
+  ```
+
+  Incluye un **flujo completo end-to-end**: alta de cliente → alta de vehículo
+  → alta de orden, lectura con los joins embebidos, filtros por clave foránea,
+  actualización de los tres registros y baja en orden inverso. Los datos de
+  prueba se borran al terminar (también si la prueba falla), así que no deja
+  basura en la base.
+
+> **Nota para CI:** `.env` está en `.gitignore` (no se versiona), pero Flutter lo
+> empaqueta como asset. Si el archivo no existe, `flutter build` falla con
+> "asset not found". Crea `.env` antes de compilar, o añádelo como secreto en
+> el entorno de CI.
+
+---
+
+## Seguridad
+
+Este proyecto usa la clave pública (`anon`) y políticas RLS permisivas, lo que
+es razonable para una app interna de un único taller. Si vas a publicar la app,
+migra a Supabase Auth y cambia las políticas para que dependan de `auth.uid()`.
+Nunca incluyas la clave `service_role` en el código de la app.

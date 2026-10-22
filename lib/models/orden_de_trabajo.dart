@@ -1,0 +1,156 @@
+import 'estado_orden.dart';
+import 'vehiculo.dart';
+
+/// Orden de trabajo del taller.
+///
+/// Mapea la tabla `public.orden_de_trabajo` de PostgreSQL:
+/// `id, vehiculo_id, fecha_de_ingreso, estado, costo, fecha_de_entrega,
+///  descripcion_del_caso, created_at`
+class OrdenDeTrabajo {
+  const OrdenDeTrabajo({
+    this.id,
+    required this.vehiculoId,
+    required this.fechaDeIngreso,
+    required this.estado,
+    required this.costo,
+    this.fechaDeEntrega,
+    this.descripcionDelCaso,
+    this.vehiculo,
+  });
+
+  /// Identificador autoincremental. `null` en registros nuevos.
+  final int? id;
+
+  /// Vehículo al que corresponde la orden.
+  final int vehiculoId;
+
+  /// Fecha de ingreso del vehículo (columna `date`).
+  ///
+  /// Es nullable porque en la base de datos la columna admite `NULL`. Si se
+  /// sustituyera por la fecha de hoy al leer, al guardar se persistiría una
+  /// fecha que el usuario nunca confirmó.
+  final DateTime? fechaDeIngreso;
+
+  /// Estado de la orden. Columna `enum(estado_orden)`.
+  final EstadoOrden estado;
+
+  /// Costo de la reparación. Columna `numeric`.
+  final double costo;
+
+  /// Fecha de entrega. Columna `date`, opcional.
+  final DateTime? fechaDeEntrega;
+
+  /// Descripción del caso reportado por el cliente.
+  final String? descripcionDelCaso;
+
+  /// Vehículo con su cliente, presente solo cuando la consulta incluye el
+  /// join `vehiculos(*,Cliente(*))`.
+  final Vehiculo? vehiculo;
+
+  /// Construye una orden desde una fila de PostgreSQL.
+  factory OrdenDeTrabajo.fromMap(Map<String, dynamic> map) {
+    return OrdenDeTrabajo(
+      id: _toInt(map['id']),
+      vehiculoId: _toInt(map['vehiculo_id']) ?? 0,
+      fechaDeIngreso: _toDate(map['fecha_de_ingreso']),
+      estado: EstadoOrden.fromPostgres(map['estado'] as String?) ??
+          EstadoOrden.pendiente,
+      costo: _toDouble(map['costo']),
+      fechaDeEntrega: _toDate(map['fecha_de_entrega']),
+      descripcionDelCaso: map['descripcion_del_caso'] as String?,
+      vehiculo: _vehiculoAnidado(map['vehiculos']),
+    );
+  }
+
+  /// Convierte la orden a una fila de PostgreSQL.
+  ///
+  /// Las fechas se envían en formato `YYYY-MM-DD`, que es lo que acepta la
+  /// columna `date`. `id` se omite cuando es `null` para que PostgreSQL use
+  /// la secuencia.
+  Map<String, dynamic> toMap() {
+    final map = <String, dynamic>{
+      'vehiculo_id': vehiculoId,
+      'fecha_de_ingreso': fechaDeIngreso == null
+          ? null
+          : _formatFecha(fechaDeIngreso!),
+      'estado': estado.toPostgres(),
+      'costo': costo,
+      'fecha_de_entrega':
+          fechaDeEntrega == null ? null : _formatFecha(fechaDeEntrega!),
+      'descripcion_del_caso': descripcionDelCaso,
+    };
+    if (id != null) {
+      map['id'] = id;
+    }
+    return map;
+  }
+
+  /// Copia la orden con los campos indicados reemplazados.
+  OrdenDeTrabajo copyWith({
+    int? id,
+    int? vehiculoId,
+    DateTime? fechaDeIngreso,
+    EstadoOrden? estado,
+    double? costo,
+    DateTime? fechaDeEntrega,
+    String? descripcionDelCaso,
+    Vehiculo? vehiculo,
+  }) {
+    return OrdenDeTrabajo(
+      id: id ?? this.id,
+      vehiculoId: vehiculoId ?? this.vehiculoId,
+      fechaDeIngreso: fechaDeIngreso ?? this.fechaDeIngreso,
+      estado: estado ?? this.estado,
+      costo: costo ?? this.costo,
+      fechaDeEntrega: fechaDeEntrega ?? this.fechaDeEntrega,
+      descripcionDelCaso: descripcionDelCaso ?? this.descripcionDelCaso,
+      vehiculo: vehiculo ?? this.vehiculo,
+    );
+  }
+
+  /// Convierte un `date` de PostgreSQL a [DateTime].
+  ///
+  /// Postgres devuelve las fechas como texto `YYYY-MM-DD`.
+  static DateTime? _toDate(Object? valor) {
+    if (valor == null) return null;
+    if (valor is DateTime) return valor;
+    return DateTime.tryParse(valor.toString());
+  }
+
+  /// Formatea una fecha como `YYYY-MM-DD`.
+  static String _formatFecha(DateTime fecha) {
+    final mes = fecha.month.toString().padLeft(2, '0');
+    final dia = fecha.day.toString().padLeft(2, '0');
+    return '${fecha.year}-$mes-$dia';
+  }
+
+  /// Convierte un `numeric` de PostgreSQL a `double`.
+  ///
+  /// Postgres puede devolver `numeric` como número o como texto según la
+  /// precisión, por eso se contemplan ambos casos.
+  static double _toDouble(Object? valor) {
+    if (valor == null) return 0;
+    if (valor is num) return valor.toDouble();
+    return double.tryParse(valor.toString()) ?? 0;
+  }
+
+  /// Convierte un entero de PostgreSQL (bigint) a `int`.
+  static int? _toInt(Object? valor) {
+    if (valor == null) return null;
+    if (valor is int) return valor;
+    if (valor is num) return valor.toInt();
+    return int.tryParse(valor.toString());
+  }
+
+  /// Extrae el vehículo anidado de un embedded resource de PostgREST.
+  static Vehiculo? _vehiculoAnidado(Object? valor) {
+    if (valor is Map<String, dynamic>) {
+      return Vehiculo.fromMap(valor);
+    }
+    return null;
+  }
+
+  @override
+  String toString() =>
+      'OrdenDeTrabajo(id: $id, vehiculoId: $vehiculoId, estado: ${estado.valorPostgres})';
+}

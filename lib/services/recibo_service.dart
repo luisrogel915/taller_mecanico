@@ -1,0 +1,347 @@
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+
+import '../core/taller_config.dart';
+import '../models/orden_de_trabajo.dart';
+
+/// Genera el recibo en PDF de una orden de trabajo.
+///
+/// El recibo reúne los datos del taller, los del cliente, los del vehículo,
+/// los trabajos realizados y el costo. La fuente por defecto del paquete
+/// `pdf` (Helvetica) cubre las tildes y la eñe del español.
+class ReciboService {
+  const ReciboService({this.config = TallerConfig.porDefecto});
+
+  /// Datos del taller que salen en el encabezado.
+  final TallerConfig config;
+
+  /// Construye el PDF de la [orden] y devuelve sus bytes.
+  ///
+  /// Si la foto del vehículo no se puede descargar, el recibo se genera
+  /// igualmente sin ella: la foto es un extra, no un requisito.
+  Future<Uint8List> generarRecibo(OrdenDeTrabajo orden) async {
+    final foto = await _descargarFoto(orden.vehiculo?.fotoUrl);
+    return _construir(orden, foto: foto);
+  }
+
+  /// Nombre sugerido del archivo al guardar o imprimir el recibo.
+  static String nombreArchivo(OrdenDeTrabajo orden) {
+    final numero = orden.id ?? 'nueva';
+    return 'recibo-orden-$numero.pdf';
+  }
+
+  /// Descarga la foto del vehículo. Devuelve `null` si no hay o si falla.
+  Future<Uint8List?> _descargarFoto(String? url) async {
+    if (url == null || url.trim().isEmpty) return null;
+    try {
+      final respuesta = await http.get(Uri.parse(url));
+      if (respuesta.statusCode != 200) return null;
+      if (respuesta.bodyBytes.isEmpty) return null;
+      return respuesta.bodyBytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Uint8List> _construir(OrdenDeTrabajo orden, {Uint8List? foto}) async {
+    final documento = pw.Document(
+      title: 'Recibo de orden de trabajo',
+      author: config.nombre,
+    );
+
+    final vehiculo = orden.vehiculo;
+    final cliente = vehiculo?.cliente;
+
+    documento.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(32),
+        footer: (contexto) => pw.Container(
+          alignment: pw.Alignment.centerRight,
+          margin: const pw.EdgeInsets.only(top: 8),
+          child: pw.Text(
+            'Página ${contexto.pageNumber} de ${contexto.pagesCount}',
+            style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+          ),
+        ),
+        build: (contexto) => [
+          _encabezado(orden),
+          _bloque('Datos de la orden', [
+            ['Fecha de ingreso', _fecha(orden.fechaDeIngreso)],
+            ['Fecha de entrega', _fecha(orden.fechaDeEntrega)],
+            ['Estado', orden.estado.etiqueta],
+          ]),
+          _bloque('Cliente', [
+            ['Nombre', cliente?.nombreCompleto ?? 'No disponible'],
+            ['Teléfono', _noVacio(cliente?.telefono)],
+            ['Correo', _noVacio(cliente?.correo)],
+            ['Dirección', _noVacio(cliente?.direccion)],
+          ]),
+          _bloque('Vehículo', [
+            ['Marca y modelo', _vehiculo(vehiculo?.marca, vehiculo?.modelo)],
+            ['Placa', _noVacio(vehiculo?.placa)],
+            ['Año', vehiculo == null ? 'No disponible' : '${vehiculo.anio}'],
+          ]),
+          _bloqueText(
+            'Trabajos realizados',
+            (orden.descripcionDelCaso ?? '').trim().isEmpty
+                ? 'Sin descripción registrada.'
+                : orden.descripcionDelCaso!.trim(),
+          ),
+          _total(orden.costo),
+          pw.SizedBox(height: 24),
+          _firmas(),
+          pw.SizedBox(height: 16),
+          pw.Text(
+            'Gracias por su confianza.',
+            style: pw.TextStyle(
+              fontSize: 9,
+              color: PdfColors.grey700,
+              fontStyle: pw.FontStyle.italic,
+            ),
+          ),
+          if (foto != null) ...[
+            pw.SizedBox(height: 16),
+            _fotoVehiculo(foto),
+          ],
+        ],
+      ),
+    );
+
+    return documento.save();
+  }
+
+  /// Encabezado con los datos del taller y el número de orden.
+  pw.Widget _encabezado(OrdenDeTrabajo orden) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+          children: [
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    config.nombre,
+                    style: pw.TextStyle(
+                      fontSize: 18,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                  pw.SizedBox(height: 4),
+                  for (final linea in config.lineasContacto)
+                    pw.Text(
+                      linea,
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: PdfColors.grey700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            pw.SizedBox(width: 12),
+            pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: PdfColors.grey400),
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Column(
+                children: [
+                  pw.Text(
+                    'RECIBO',
+                    style: pw.TextStyle(
+                      fontSize: 13,
+                      fontWeight: pw.FontWeight.bold,
+                    ),
+                  ),
+                  pw.Text(
+                    'Orden Nº ${orden.id ?? "-"}',
+                    style: const pw.TextStyle(fontSize: 9),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        pw.SizedBox(height: 10),
+        pw.Divider(color: PdfColors.grey400, height: 1),
+        pw.SizedBox(height: 12),
+      ],
+    );
+  }
+
+  /// Bloque con título y tabla de etiqueta / valor.
+  pw.Widget _bloque(String titulo, List<List<String>> filas) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        _titulo(titulo),
+        pw.Table(
+          columnWidths: const {
+            0: pw.FlexColumnWidth(2),
+            1: pw.FlexColumnWidth(3),
+          },
+          children: [
+            for (final fila in filas)
+              pw.TableRow(
+                children: [
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(
+                      vertical: 3,
+                      horizontal: 4,
+                    ),
+                    child: pw.Text(
+                      fila[0],
+                      style: const pw.TextStyle(
+                        fontSize: 9,
+                        color: PdfColors.grey700,
+                      ),
+                    ),
+                  ),
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(
+                      vertical: 3,
+                      horizontal: 4,
+                    ),
+                    child: pw.Text(
+                      fila[1],
+                      style: const pw.TextStyle(fontSize: 10),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+        pw.SizedBox(height: 14),
+      ],
+    );
+  }
+
+  /// Bloque con título y un párrafo largo.
+  pw.Widget _bloqueText(String titulo, String texto) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        _titulo(titulo),
+        pw.Padding(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4),
+          child: pw.Text(texto, style: const pw.TextStyle(fontSize: 10)),
+        ),
+        pw.SizedBox(height: 14),
+      ],
+    );
+  }
+
+  pw.Widget _titulo(String texto) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 4, left: 4),
+      child: pw.Text(
+        texto.toUpperCase(),
+        style: pw.TextStyle(
+          fontSize: 10,
+          fontWeight: pw.FontWeight.bold,
+          color: PdfColors.grey700,
+        ),
+      ),
+    );
+  }
+
+  /// Recuadro con el total a pagar.
+  pw.Widget _total(double costo) {
+    return pw.Container(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: pw.BoxDecoration(
+        color: PdfColors.grey200,
+        borderRadius: pw.BorderRadius.circular(6),
+      ),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(
+            'Total a pagar',
+            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.Text(
+            '\$${costo.toStringAsFixed(2)}',
+            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Espacios para las firmas del cliente y del taller.
+  pw.Widget _firmas() {
+    return pw.Row(
+      children: [
+        pw.Expanded(child: _firma('Firma del cliente')),
+        pw.SizedBox(width: 28),
+        pw.Expanded(child: _firma('Firma del taller')),
+      ],
+    );
+  }
+
+  pw.Widget _firma(String etiqueta) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
+      children: [
+        pw.Container(height: 1, color: PdfColors.grey600),
+        pw.SizedBox(height: 4),
+        pw.Text(
+          etiqueta,
+          style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+        ),
+      ],
+    );
+  }
+
+  /// Foto del vehículo, si se pudo descargar.
+  pw.Widget _fotoVehiculo(Uint8List bytes) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        _titulo('Fotografía del vehículo'),
+        pw.Container(
+          height: 110,
+          alignment: pw.Alignment.centerLeft,
+          child: pw.Image(
+            pw.MemoryImage(bytes),
+            height: 110,
+            fit: pw.BoxFit.contain,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Formatea una fecha como `dd/mm/yyyy`.
+  static String _fecha(DateTime? fecha) {
+    if (fecha == null) return 'Sin fecha';
+    final dia = fecha.day.toString().padLeft(2, '0');
+    final mes = fecha.month.toString().padLeft(2, '0');
+    return '$dia/$mes/${fecha.year}';
+  }
+
+  /// Evita que el PDF muestre "null" en los campos sin dato.
+  static String _noVacio(String? valor) {
+    final texto = (valor ?? '').trim();
+    return texto.isEmpty ? 'No disponible' : texto;
+  }
+
+  /// Une marca y modelo del vehículo.
+  static String _vehiculo(String? marca, String? modelo) {
+    final partes = [marca, modelo]
+        .map((parte) => (parte ?? '').trim())
+        .where((parte) => parte.isNotEmpty)
+        .toList();
+    return partes.isEmpty ? 'No disponible' : partes.join(' ');
+  }
+}
