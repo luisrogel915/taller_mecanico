@@ -1,7 +1,7 @@
 /// Cliente del taller mecánico.
 ///
 /// Mapea la tabla `public."Cliente"` de PostgreSQL:
-/// `id, nombre, apellido, telefono, correo, direccion, created_at`
+/// `id, nombre, apellido, telefono, correo, direccion, nit, created_at`
 class Cliente {
   const Cliente({
     this.id,
@@ -10,7 +10,13 @@ class Cliente {
     required this.telefono,
     this.correo,
     this.direccion,
+    this.nit = nitPorDefecto,
   });
+
+  /// Valor que se guarda cuando el cliente no declara un NIT.
+  ///
+  /// "C/F" significa "Consumidor Final".
+  static const String nitPorDefecto = 'C/F';
 
   /// Identificador autoincremental. `null` en registros nuevos.
   final int? id;
@@ -30,6 +36,12 @@ class Cliente {
   /// Dirección. Opcional en la base de datos.
   final String? direccion;
 
+  /// NIT o identificación tributaria del cliente.
+  ///
+  /// Nunca va vacío: si el cliente no declara uno, se guarda "C/F"
+  /// (Consumidor Final). Ver [nitPorDefecto].
+  final String nit;
+
   /// Construye un cliente desde una fila de PostgreSQL.
   factory Cliente.fromMap(Map<String, dynamic> map) {
     return Cliente(
@@ -39,6 +51,7 @@ class Cliente {
       telefono: (map['telefono'] as String?) ?? '',
       correo: map['correo'] as String?,
       direccion: map['direccion'] as String?,
+      nit: _normalizaNit(map['nit']),
     );
   }
 
@@ -54,6 +67,9 @@ class Cliente {
       'telefono': telefono,
       'correo': correo,
       'direccion': direccion,
+      // El NIT se manda siempre: así se puede volver a poner "C/F" después de
+      // haber registrado un NIT real.
+      'nit': nit,
     };
     if (id != null) {
       map['id'] = id;
@@ -69,6 +85,7 @@ class Cliente {
     String? telefono,
     String? correo,
     String? direccion,
+    String? nit,
   }) {
     return Cliente(
       id: id ?? this.id,
@@ -77,11 +94,21 @@ class Cliente {
       telefono: telefono ?? this.telefono,
       correo: correo ?? this.correo,
       direccion: direccion ?? this.direccion,
+      nit: nit ?? this.nit,
     );
   }
 
   /// Nombre completo para mostrar en listas.
   String get nombreCompleto => '$nombre $apellido'.trim();
+
+  /// Normaliza el NIT: si viene vacío o nulo se usa "C/F".
+  ///
+  /// Cubre las filas anteriores a la columna `nit` y las consultas que se
+  /// hacen sin ella cuando la base de datos todavía no la tiene.
+  static String _normalizaNit(Object? valor) {
+    final texto = valor?.toString().trim() ?? '';
+    return texto.isEmpty ? nitPorDefecto : texto;
+  }
 
   /// Convierte un entero de PostgreSQL (bigint) a `int`.
   static int? _toInt(Object? valor) {

@@ -3,7 +3,7 @@
 -- ============================================================================
 --
 --  Ejecuta este script en el SQL Editor de Supabase (Dashboard > SQL Editor).
---  Está dividido en cinco bloques:
+--  Está dividido en seis bloques:
 --
 --    1. DIAGNÓSTICO   → solo lee. Sirve para ver cómo están las tablas y las
 --                        políticas actuales. Es seguro ejecutarlo siempre.
@@ -14,7 +14,8 @@
 --                        políticas de Storage.
 --    4. COBRO         → columnas `kilometraje`, `anticipo` y `saldo_pendiente`
 --                        de la orden de trabajo.
---    5. NOTAS         → recomendaciones y alternativas.
+--    5. NIT           → columna `nit` del cliente, con "C/F" por defecto.
+--    6. NOTAS         → recomendaciones y alternativas.
 --
 --  IMPORTANTE SOBRE SEGURIDAD
 --  El bloque 2 deja a cualquier persona que tenga la URL + la clave `anon`
@@ -307,7 +308,37 @@ order by column_name;
 
 
 -- ============================================================================
---  5. NOTAS
+--  5. NIT DEL CLIENTE (columna `nit` con "C/F" por defecto)
+-- ============================================================================
+--
+--  Añade el NIT (número de identificación tributaria) del cliente.
+--
+--  Es idempotente: se puede ejecutar varias veces sin romper nada.
+--
+--  La columna es `text not null default 'C/F'`: "C/F" significa "Consumidor
+--  Final" y es el valor que se guarda cuando el cliente no declara un NIT.
+--  Los clientes que ya existían pasan a "C/F" automáticamente, sin tocar sus
+--  demás datos.
+--
+--  Hasta que ejecutes este bloque, la app sigue funcionando: al registrar un
+--  cliente avisa de que el NIT no se pudo guardar y el recibo muestra "C/F".
+
+alter table public."Cliente"
+    add column if not exists nit text not null default 'C/F';
+
+comment on column public."Cliente".nit is
+    'NIT o identificación tributaria del cliente. C/F = Consumidor Final';
+
+-- Verificación: debe aparecer la columna `nit`.
+select column_name, data_type, is_nullable, column_default
+from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'Cliente'
+  and column_name = 'nit';
+
+
+-- ============================================================================
+--  6. NOTAS
 -- ============================================================================
 --
 --  * Si la tabla "Cliente" no acepta el `id` manual, la política no es el

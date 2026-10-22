@@ -82,6 +82,76 @@ void main() {
       expect(cliente.correo, isNull);
       expect(cliente.direccion, isNull);
     });
+
+    test('fromMap lee el nit', () {
+      final cliente = Cliente.fromMap({
+        'id': 7,
+        'nombre': 'Ana',
+        'apellido': 'Ruiz',
+        'telefono': '3001234567',
+        'nit': '9001234567',
+      });
+
+      expect(cliente.nit, '9001234567');
+    });
+
+    test('fromMap usa C/F cuando la columna nit no viene o viene vacía', () {
+      final sinColumna = Cliente.fromMap({
+        'id': 7,
+        'nombre': 'Ana',
+        'apellido': 'Ruiz',
+        'telefono': '3001234567',
+      });
+      final vacia = Cliente.fromMap({
+        'id': 8,
+        'nombre': 'Luis',
+        'apellido': 'Paz',
+        'telefono': '3001234567',
+        'nit': '   ',
+      });
+
+      expect(sinColumna.nit, 'C/F');
+      expect(vacia.nit, 'C/F');
+    });
+
+    test('el nit por defecto es C/F', () {
+      final cliente = Cliente(
+        nombre: 'Ana',
+        apellido: 'Ruiz',
+        telefono: '3001234567',
+      );
+
+      expect(cliente.nit, 'C/F');
+      expect(Cliente.nitPorDefecto, 'C/F');
+      expect(cliente.toMap()['nit'], 'C/F');
+    });
+
+    test('toMap envía el nit', () {
+      final cliente = Cliente(
+        nombre: 'Ana',
+        apellido: 'Ruiz',
+        telefono: '3001234567',
+        nit: '9001234567',
+      );
+
+      expect(cliente.toMap()['nit'], '9001234567');
+    });
+
+    test('copyWith reemplaza el nit', () {
+      final original = Cliente(
+        id: 1,
+        nombre: 'Ana',
+        apellido: 'Ruiz',
+        telefono: '3001234567',
+        nit: '9001234567',
+      );
+
+      final copia = original.copyWith(nit: '8001234567');
+
+      expect(copia.nit, '8001234567');
+      expect(copia.nombre, 'Ana');
+      expect(original.nit, '9001234567');
+    });
   });
 
   group('Vehiculo', () {

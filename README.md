@@ -29,8 +29,8 @@ App Flutter (Material 3) para gestionar un taller mecánico sobre Supabase
 
 3. Aplica las políticas RLS. Abre `supabase/schema.sql` en el **SQL Editor** de
    Supabase y ejecuta el bloque 2 (el bloque 1 es solo diagnóstico, el bloque 3
-   es el de las fotos del vehículo, el bloque 4 el del cobro de las órdenes y el
-   bloque 5 son notas de seguridad).
+   es el de las fotos del vehículo, el bloque 4 el del cobro de las órdenes, el
+   bloque 5 el del NIT del cliente y el bloque 6 son notas de seguridad).
 
 4. Ejecuta la app:
 
@@ -165,6 +165,40 @@ alter table public.orden_de_trabajo
 > las escrituras en columnas generadas). El modelo Dart repite la misma
 > fórmula en `OrdenDeTrabajo.saldoPendiente`.
 
+### 8. NIT del cliente
+
+El cliente lleva su NIT (número de identificación tributaria):
+
+| Campo | Tipo   | Qué es                                                              |
+|-------|--------|---------------------------------------------------------------------|
+| `nit` | `text` | NIT del cliente. `"C/F"` si no declara ninguno (Consumidor Final).   |
+
+- El campo **NIT / C/F** está en el formulario de cliente
+  (`lib/screens/clientes/cliente_form_screen.dart`) y es **opcional**: si se
+  deja vacío se guarda `C/F`.
+- El recibo en PDF incluye un bloque **Datos del cliente** con el nombre
+  completo, el NIT / C/F, el teléfono, el correo electrónico y la dirección.
+- La tarjeta del listado de clientes **no** muestra el NIT: solo aparece en el
+  formulario de cliente y en el recibo.
+
+**Pasos en Supabase (SQL Editor):** ejecuta el bloque 5 de
+`supabase/schema.sql`. Es idempotente, así que se puede repetir sin romper nada.
+
+```sql
+alter table public."Cliente"
+    add column if not exists nit text not null default 'C/F';
+```
+
+> **La app funciona igual sin ese bloque.** Al guardar un cliente, el servicio
+> detecta que la base de datos todavía no conoce la columna (`PGRST204`), lo
+> guarda **sin** NIT y avisa con un `SnackBar` de que falta aplicar el bloque 5.
+> El listado de órdenes tampoco se rompe: la consulta con el join se repite con
+> un `select` de respaldo cuando PostgreSQL responde `42703` ("column
+> Cliente.nit does not exist").
+>
+> Reinicia la app después de aplicar el bloque: hasta que no se reinicie, los
+> servicios siguen creyendo que la columna no existe.
+
 ---
 
 ## Estructura del proyecto
@@ -179,7 +213,7 @@ lib/
 │   ├── lista_controller.dart       ListaController<T>: carga y refresco
 │   └── theme.dart                  Tema Material 3 del taller
 ├── models/
-│   ├── cliente.dart                Cliente (tabla "Cliente")
+│   ├── cliente.dart                Cliente (tabla "Cliente", con NIT)
 │   ├── vehiculo.dart               Vehiculo (tabla "vehiculos")
 │   ├── orden_de_trabajo.dart       OrdenDeTrabajo (tabla "orden_de_trabajo")
 │   ├── estado_orden.dart           Enum de los estados de una orden
@@ -232,7 +266,9 @@ lib/
 - **La app no se rompe si falta un `ALTER TABLE`.** Al escribir en una tabla
   con columnas que la base de datos todavía no conoce, PostgREST responde
   `PGRST204`: el servicio reintenta la escritura **sin** esas columnas y
-  avisa, en vez de impedir que se registren órdenes o vehículos.
+  avisa, en vez de impedir que se registren órdenes o vehículos. Al **leer**
+  con un join que pide una columna inexistente, PostgreSQL responde `42703` y
+  la consulta se repite con un `select` de respaldo.
 - **Borrado con confirmación** y comprobación de que la fila se borró de
   verdad: con RLS restrictivo, PostgREST responde `200` con un array vacío y
   sin error.
@@ -243,7 +279,7 @@ lib/
   PostgREST devuelve aunque el estado HTTP sea `401`.
 - **Joins con recursos embebidos** de PostgREST:
   - `vehiculos?select=*,Cliente(id,nombre,apellido,telefono)`
-  - `orden_de_trabajo?select=*,vehiculos(*,Cliente(id,nombre,apellido))`
+  - `orden_de_trabajo?select=*,vehiculos(*,Cliente(id,nombre,apellido,nit))`
 - **Fechas en `YYYY-MM-DD`** (las columnas son de tipo `date`).
 - **El enum `estado_orden`** de PostgreSQL se refleja en `EstadoOrden`; solo
   se envían `pendiente`, `en_proceso` y `entregado`.
@@ -254,7 +290,7 @@ lib/
 
 | Tabla                | Columnas                                                                    |
 |----------------------|-----------------------------------------------------------------------------|
-| `Cliente`            | `id`, `nombre`, `apellido`, `telefono`, `correo`, `direccion`, `created_at`  |
+| `Cliente`            | `id`, `nombre`, `apellido`, `telefono`, `correo`, `direccion`, `nit`, `created_at` |
 | `vehiculos`          | `id`, `cliente_id`, `modelo`, `marca`, `año`, `placa`, `foto_url`, `created_at` |
 | `orden_de_trabajo`   | `id`, `vehiculo_id`, `fecha_de_ingreso`, `estado`, `costo`, `anticipo`, `kilometraje`, `saldo_pendiente`, `fecha_de_entrega`, `descripcion_del_caso`, `created_at` |
 
@@ -269,17 +305,25 @@ admite la eñe en los identificadores.
 `saldo_pendiente` es una **columna generada** (`costo - anticipo`): la calcula
 PostgreSQL, la app no la escribe.
 
+`nit` lo añade el bloque 5 de `supabase/schema.sql`. Es `not null default 'C/F'`
+("Consumidor Final"): los clientes que ya existían pasan a `C/F` sin tocar sus
+demás datos, y los que declaran su NIT lo guardan tal cual.
+
 ---
 
 ## Pruebas
 
 ```powershell
 flutter analyze   # sin errores
-flutter test      # 74 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
+flutter test      # 95 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
 ```
 
 - `test/models_test.dart` — mapeo de filas, formato de fechas, enum de estado,
-  omisión del `id`, joins embebidos, kilometraje/anticipo y cálculo del saldo.
+  omisión del `id`, joins embebidos, kilometraje/anticipo, cálculo del saldo y
+  el NIT del cliente (lectura, valor por defecto `C/F` y `copyWith`).
+- `test/services_test.dart` — códigos de error de PostgREST que activan los
+  reintentos sin las columnas nuevas: `PGRST204` al escribir y `42703` al leer
+  con join. Si PostgREST cambia esos códigos, estas pruebas lo avisan.
 - `test/widget_test.dart` — estados de `AsyncView`, `ListaController`,
   normalización de la búsqueda, validaciones de formulario, listados, filtro por
   estado, confirmación de borrado, generación del PDF y dictado por voz.
@@ -289,8 +333,8 @@ flutter test      # 74 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
   El PDF se cubre con el diálogo de datos del taller: precarga de lo
   guardado, cancelación, guardado de los datos y validación del nombre.
   El recibo también se comprueba **por dentro**: se descomprimen los flujos
-  del PDF y se comprueba que aparecen el kilometraje, el costo, el anticipo y
-  el saldo pendiente.
+  del PDF y se comprueba que aparecen el kilometraje, el costo, el anticipo, el
+  saldo pendiente y el NIT del cliente (con su etiqueta `NIT / C/F`).
 - `test/supabase_live_test.dart` — pruebas opcionales contra la base de datos
   real. Se omiten salvo que se defina `SUPABASE_LIVE=1`:
 

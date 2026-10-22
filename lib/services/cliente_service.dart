@@ -17,6 +17,24 @@ class ClienteService {
 
   SupabaseClient get _db => _client ?? Supabase.instance.client;
 
+  /// Columna que solo existe después de aplicar el bloque 5 del esquema.
+  static const String _columnaNit = 'nit';
+
+  /// `false` cuando la base de datos todavía no tiene la columna `nit`.
+  ///
+  /// Se consulta al guardar para poder avisar al usuario de que el NIT no se
+  /// pudo guardar, sin impedir el registro del cliente.
+  bool hayColumnaNit = true;
+
+  /// `true` cuando el error indica que la base de datos todavía no conoce la
+  /// columna `nit`.
+  ///
+  /// PostgREST responde `PGRST204` ("Could not find the 'nit' column of
+  /// 'Cliente' in the schema cache") cuando el payload incluye una columna
+  /// que su caché de esquema todavía no conoce.
+  static bool esColumnaNitDesconocida(PostgrestException e) =>
+      e.code == 'PGRST204';
+
   /// Obtiene todos los clientes.
   Future<List<Cliente>> obtenerClientes() async {
     return _ejecutar('obtener los clientes', () async {
@@ -44,11 +62,10 @@ class ClienteService {
   /// Inserta un cliente nuevo y devuelve el registro con su `id` asignado.
   Future<Cliente> guardarCliente(Cliente cliente) async {
     return _ejecutar('guardar el cliente', () async {
-      final respuesta = await _db
-          .from('Cliente')
-          .insert(cliente.toMap())
-          .select()
-          .single();
+      final respuesta = await _escribir(
+        cliente.toMap(),
+        (datos) => _db.from('Cliente').insert(datos).select().single(),
+      );
       return Cliente.fromMap(respuesta);
     });
   }
@@ -60,14 +77,54 @@ class ClienteService {
       throw const AppException('No se puede actualizar un cliente sin id');
     }
     return _ejecutar('actualizar el cliente', () async {
-      final respuesta = await _db
-          .from('Cliente')
-          .update(cliente.toMap())
-          .eq('id', id)
-          .select()
-          .single();
+      final respuesta = await _escribir(
+        cliente.toMap(),
+        (datos) => _db
+            .from('Cliente')
+            .update(datos)
+            .eq('id', id)
+            .select()
+            .single(),
+      );
       return Cliente.fromMap(respuesta);
     });
+  }
+
+  /// Ejecuta una escritura y, si la base de datos todavía no tiene la columna
+  /// `nit`, la reintenta sin ella.
+  ///
+  /// PostgREST responde `PGRST204` ("Could not find the 'nit' column of
+  /// 'Cliente' in the schema cache") cuando se envía una columna que su caché
+  /// de esquema todavía no conoce. En ese caso el cliente se guarda igual,
+  /// pero sin NIT: es preferible a que no se pueda registrar ningún cliente
+  /// hasta que el usuario aplique el `ALTER TABLE`.
+  ///
+  /// El reintento es seguro: el error se produce al resolver las columnas,
+  /// antes de tocar la fila, así que no se escribe nada en el intento fallido.
+  ///
+  /// Cuando ya se sabe que la columna no existe, se escribe sin ella desde el
+  /// principio: reintentar con la misma operación volvería a fallar.
+  Future<T> _escribir<T>(
+    Map<String, dynamic> datos,
+    Future<T> Function(Map<String, dynamic> datos) operacion,
+  ) async {
+    if (!hayColumnaNit) {
+      return operacion(_sinNit(datos));
+    }
+
+    try {
+      return await operacion(datos);
+    } on PostgrestException catch (e) {
+      if (!esColumnaNitDesconocida(e)) rethrow;
+
+      hayColumnaNit = false;
+      return operacion(_sinNit(datos));
+    }
+  }
+
+  /// Copia de [datos] sin la columna `nit`.
+  Map<String, dynamic> _sinNit(Map<String, dynamic> datos) {
+    return Map<String, dynamic>.from(datos)..remove(_columnaNit);
   }
 
   /// Elimina un cliente.

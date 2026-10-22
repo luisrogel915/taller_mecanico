@@ -356,9 +356,18 @@ void main() {
 
       expect(find.text('Nuevo cliente'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextFormField).at(0), 'Carlos');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Gómez');
-      await tester.enterText(find.byType(TextFormField).at(2), '3009998888');
+      await tester.enterText(
+        find.byKey(const Key('campo-nombre')),
+        'Carlos',
+      );
+      await tester.enterText(
+        find.byKey(const Key('campo-apellido')),
+        'Gómez',
+      );
+      await tester.enterText(
+        find.byKey(const Key('campo-telefono')),
+        '3009998888',
+      );
 
       await tester.tap(find.text('Registrar cliente'));
       await tester.pumpAndSettle();
@@ -921,6 +930,61 @@ void main() {
       );
       expect(texto, contains('SALDO'), reason: 'Falta el rótulo del saldo');
     });
+
+    test('el recibo muestra el NIT del cliente', () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+          nit: '9001234567',
+        ),
+        datos: const TallerConfig(
+          nombre: 'Taller Uno',
+          nit: 'NIT-1',
+          telefono: '5555-5555',
+        ),
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, contains('9001234567'), reason: 'Falta el NIT del cliente');
+      expect(
+        texto,
+        contains('C/F'),
+        reason: 'Falta la etiqueta "NIT / C/F" de los datos del cliente',
+      );
+    });
+
+    test('el recibo muestra C/F cuando el cliente no declara NIT', () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+        ),
+        datos: const TallerConfig(
+          nombre: 'Taller Uno',
+          nit: 'NIT-1',
+          telefono: '5555-5555',
+        ),
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      // Una vez por la etiqueta "NIT / C/F" y otra por el valor.
+      expect(
+        _apariciones(texto, 'C/F'),
+        greaterThanOrEqualTo(2),
+        reason: 'El NIT del cliente debería aparecer como "C/F"',
+      );
+    });
   });
 
   group('TallerService', () {
@@ -983,10 +1047,16 @@ void main() {
         ClienteFormScreen(servicio: _FakeClienteService()),
       );
 
-      await tester.enterText(find.byType(TextFormField).at(0), 'Ana');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Ruiz');
-      await tester.enterText(find.byType(TextFormField).at(2), '3001234567');
-      await tester.enterText(find.byType(TextFormField).at(3), 'correo-malo');
+      await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
+      await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
+      await tester.enterText(
+        find.byKey(const Key('campo-telefono')),
+        '3001234567',
+      );
+      await tester.enterText(
+        find.byKey(const Key('campo-correo')),
+        'correo-malo',
+      );
 
       await tester.tap(find.text('Registrar cliente'));
       await tester.pumpAndSettle();
@@ -1003,10 +1073,16 @@ void main() {
         ClienteFormScreen(servicio: servicio),
       );
 
-      await tester.enterText(find.byType(TextFormField).at(0), 'Ana');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Ruiz');
-      await tester.enterText(find.byType(TextFormField).at(2), '3001234567');
-      await tester.enterText(find.byType(TextFormField).at(3), 'ana@correo.com');
+      await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
+      await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
+      await tester.enterText(
+        find.byKey(const Key('campo-telefono')),
+        '3001234567',
+      );
+      await tester.enterText(
+        find.byKey(const Key('campo-correo')),
+        'ana@correo.com',
+      );
 
       await tester.tap(find.text('Registrar cliente'));
       await tester.pumpAndSettle();
@@ -1036,6 +1112,82 @@ void main() {
       expect(find.text('Editar cliente'), findsOneWidget);
       expect(find.text('Ana'), findsOneWidget);
       expect(find.text('Ruiz'), findsOneWidget);
+    });
+
+    testWidgets('muestra el campo de NIT', (tester) async {
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(servicio: _FakeClienteService()),
+      );
+
+      expect(find.byKey(const Key('campo-nit')), findsOneWidget);
+      expect(find.text('NIT / C/F'), findsOneWidget);
+    });
+
+    testWidgets('guarda C/F cuando el NIT se deja vacío', (tester) async {
+      final servicio = _FakeClienteService();
+
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(servicio: servicio),
+      );
+
+      await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
+      await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
+      await tester.enterText(
+        find.byKey(const Key('campo-telefono')),
+        '3001234567',
+      );
+
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+
+      // El NIT es opcional: si no se escribe, se guarda "C/F".
+      expect(servicio.guardados, hasLength(1));
+      expect(servicio.guardados.single.nit, 'C/F');
+    });
+
+    testWidgets('guarda el NIT que escribe el usuario', (tester) async {
+      final servicio = _FakeClienteService();
+
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(servicio: servicio),
+      );
+
+      await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
+      await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
+      await tester.enterText(
+        find.byKey(const Key('campo-telefono')),
+        '3001234567',
+      );
+      await tester.enterText(
+        find.byKey(const Key('campo-nit')),
+        '9001234567',
+      );
+
+      await tester.tap(find.text('Registrar cliente'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.guardados, hasLength(1));
+      expect(servicio.guardados.single.nit, '9001234567');
+    });
+
+    testWidgets('prellena el NIT al editar', (tester) async {
+      await _abrirFormulario(
+        tester,
+        ClienteFormScreen(
+          servicio: _FakeClienteService(),
+          cliente: _cliente(
+            id: 9,
+            nombre: 'Ana',
+            apellido: 'Ruiz',
+            nit: '9001234567',
+          ),
+        ),
+      );
+
+      expect(find.text('9001234567'), findsOneWidget);
     });
   });
 
@@ -1389,6 +1541,7 @@ Cliente _cliente({
   required String apellido,
   String telefono = '3001234567',
   String? correo,
+  String nit = Cliente.nitPorDefecto,
 }) {
   return Cliente(
     id: id,
@@ -1396,6 +1549,7 @@ Cliente _cliente({
     apellido: apellido,
     telefono: telefono,
     correo: correo,
+    nit: nit,
   );
 }
 
@@ -1406,6 +1560,7 @@ OrdenDeTrabajo _orden({
   required String modelo,
   double anticipo = 0,
   int? kilometraje,
+  String nit = Cliente.nitPorDefecto,
 }) {
   return OrdenDeTrabajo(
     id: id,
@@ -1415,7 +1570,7 @@ OrdenDeTrabajo _orden({
     costo: 450000,
     anticipo: anticipo,
     kilometraje: kilometraje,
-    vehiculo: _vehiculo(marca: marca, modelo: modelo),
+    vehiculo: _vehiculo(marca: marca, modelo: modelo, nit: nit),
   );
 }
 
@@ -1423,6 +1578,7 @@ Vehiculo _vehiculo({
   String marca = 'Toyota',
   String modelo = 'Corolla',
   String placa = 'ABC123',
+  String nit = Cliente.nitPorDefecto,
 }) {
   return Vehiculo(
     id: 3,
@@ -1436,6 +1592,7 @@ Vehiculo _vehiculo({
       nombre: 'Ana',
       apellido: 'Ruiz',
       telefono: '3001234567',
+      nit: nit,
     ),
   );
 }
@@ -1637,4 +1794,18 @@ int _indiceDe(Uint8List datos, String texto, int desde) {
   }
 
   return -1;
+}
+
+/// Cuenta cuántas veces aparece [aguja] dentro de [texto].
+int _apariciones(String texto, String aguja) {
+  if (aguja.isEmpty) return 0;
+
+  var total = 0;
+  var pos = 0;
+  while (true) {
+    final found = texto.indexOf(aguja, pos);
+    if (found < 0) return total;
+    total++;
+    pos = found + aguja.length;
+  }
 }

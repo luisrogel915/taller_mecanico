@@ -120,6 +120,7 @@ void main() {
           telefono: '3001234567',
           correo: 'ana.$marca@correo.com',
           direccion: 'Calle 1 #2-3',
+          nit: '9001234567',
         ),
       );
 
@@ -127,6 +128,15 @@ void main() {
       clienteId = cliente.id;
       expect(cliente.nombre, 'Ana');
       expect(cliente.apellido, contains(marca));
+
+      // El NIT solo llega a la base de datos si ya se aplicó el bloque 5 del
+      // esquema. Mientras no se aplique, el servicio lo omite y el cliente se
+      // guarda igual.
+      if (clientes.hayColumnaNit) {
+        expect(cliente.nit, '9001234567');
+      } else {
+        expect(cliente.nit, 'C/F');
+      }
 
       // Los ids se copian a variables locales: `id` es un campo público y no
       // se promociona a no-null en un `final int?`.
@@ -192,6 +202,16 @@ void main() {
           clientesLeidos.firstWhere((c) => c.id == idCliente);
       expect(clienteLeido.correo, 'ana.$marca@correo.com');
 
+      if (clientes.hayColumnaNit) {
+        expect(clienteLeido.nit, '9001234567');
+      } else {
+        expect(
+          clienteLeido.nit,
+          'C/F',
+          reason: 'Sin la columna `nit` el cliente se lee como C/F',
+        );
+      }
+
       final vehiculosLeidos = await vehiculos.obtenerVehiculos();
       final vehiculoLeido =
           vehiculosLeidos.firstWhere((v) => v.id == idVehiculo);
@@ -219,6 +239,13 @@ void main() {
         reason: 'El join anidado "vehiculos->Cliente" debe venir embebido',
       );
       expect(ordenLeida.vehiculo!.cliente!.id, idCliente);
+
+      // El NIT llega por el join anidado solo si la columna existe en
+      // `Cliente`; si no, el servicio repite la consulta sin ella.
+      expect(
+        ordenLeida.vehiculo!.cliente!.nit,
+        ordenes.clienteSinNit ? 'C/F' : '9001234567',
+      );
 
       if (ordenes.hayColumnasNuevas) {
         expect(ordenLeida.anticipo, closeTo(100000, 0.001));

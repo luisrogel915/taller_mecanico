@@ -18,7 +18,15 @@ class OrdenDeTrabajoService {
   SupabaseClient get _db => _client ?? Supabase.instance.client;
 
   /// Columnas usadas para traer el vehículo y su cliente junto a la orden.
+  ///
+  /// El NIT del cliente se incluye solo si la base de datos tiene esa
+  /// columna: si no, la consulta se repite con [_selectSinNit].
   static const String _selectConVehiculo =
+      '*,vehiculos(*,Cliente(id,nombre,apellido,nit))';
+
+  /// Select de respaldo para cuando `Cliente` todavía no tiene la columna
+  /// `nit`.
+  static const String _selectSinNit =
       '*,vehiculos(*,Cliente(id,nombre,apellido))';
 
   /// Columnas que solo existen después de aplicar el bloque 4 del esquema.
@@ -30,13 +38,30 @@ class OrdenDeTrabajoService {
   /// kilometraje y el anticipo no se pudieron guardar.
   bool hayColumnasNuevas = true;
 
+  /// `true` cuando la base de datos todavía no tiene la columna `nit` en
+  /// `Cliente` y las consultas se hacen sin ella.
+  bool clienteSinNit = false;
+
+  /// `true` cuando el error indica que la base de datos todavía no conoce la
+  /// columna `nit` de `Cliente`.
+  ///
+  /// Se aceptan los dos códigos posibles según quién resuelva la columna:
+  /// PostgreSQL responde `42703` ("column Cliente.nit does not exist") al
+  /// resolver el `select` del join, y la caché de esquema de PostgREST
+  /// responde `PGRST204` ("Could not find the 'nit' column of 'Cliente' in the
+  /// schema cache").
+  static bool esColumnaNitDesconocida(PostgrestException e) =>
+      e.code == '42703' || e.code == 'PGRST204';
+
   /// Obtiene todas las órdenes, más recientes primero.
   Future<List<OrdenDeTrabajo>> obtenerOrdenes() async {
     return _ejecutar('obtener las órdenes', () async {
-      final respuesta = await _db
-          .from('orden_de_trabajo')
-          .select(_selectConVehiculo)
-          .order('fecha_de_ingreso', ascending: false);
+      final respuesta = await _consultar(
+        (select) => _db
+            .from('orden_de_trabajo')
+            .select(select)
+            .order('fecha_de_ingreso', ascending: false),
+      );
       return respuesta.map(OrdenDeTrabajo.fromMap).toList();
     });
   }
@@ -44,11 +69,13 @@ class OrdenDeTrabajoService {
   /// Obtiene las órdenes de un vehículo concreto.
   Future<List<OrdenDeTrabajo>> obtenerOrdenesPorVehiculo(int vehiculoId) async {
     return _ejecutar('obtener las órdenes del vehículo', () async {
-      final respuesta = await _db
-          .from('orden_de_trabajo')
-          .select(_selectConVehiculo)
-          .eq('vehiculo_id', vehiculoId)
-          .order('fecha_de_ingreso', ascending: false);
+      final respuesta = await _consultar(
+        (select) => _db
+            .from('orden_de_trabajo')
+            .select(select)
+            .eq('vehiculo_id', vehiculoId)
+            .order('fecha_de_ingreso', ascending: false),
+      );
       return respuesta.map(OrdenDeTrabajo.fromMap).toList();
     });
   }
@@ -56,14 +83,43 @@ class OrdenDeTrabajoService {
   /// Obtiene una orden por su identificador.
   Future<OrdenDeTrabajo?> obtenerOrdenPorId(int id) async {
     return _ejecutar('obtener la orden', () async {
-      final respuesta = await _db
-          .from('orden_de_trabajo')
-          .select(_selectConVehiculo)
-          .eq('id', id)
-          .maybeSingle();
-      if (respuesta == null) return null;
-      return OrdenDeTrabajo.fromMap(respuesta);
+      final respuesta = await _consultar(
+        (select) => _db
+            .from('orden_de_trabajo')
+            .select(select)
+            .eq('id', id)
+            .limit(1),
+      );
+      if (respuesta.isEmpty) return null;
+      return OrdenDeTrabajo.fromMap(respuesta.first);
     });
+  }
+
+  /// Ejecuta una consulta de órdenes con el join del vehículo y su cliente.
+  ///
+  /// Si `Cliente` no tiene la columna `nit`, PostgREST responde `42703`
+  /// ("column Cliente.nit does not exist") y la consulta se repite con el
+  /// select de respaldo. Así el listado de órdenes nunca deja de cargar por
+  /// un `ALTER TABLE` pendiente.
+  ///
+  /// Cuando ya se sabe que la columna no existe, se consulta directo con el
+  /// select de respaldo: reintentar con el select completo fallaría otra vez
+  /// con el mismo error.
+  Future<List<Map<String, dynamic>>> _consultar(
+    Future<List<Map<String, dynamic>>> Function(String select) consulta,
+  ) async {
+    if (clienteSinNit) {
+      return consulta(_selectSinNit);
+    }
+
+    try {
+      return await consulta(_selectConVehiculo);
+    } on PostgrestException catch (e) {
+      if (!esColumnaNitDesconocida(e)) rethrow;
+
+      clienteSinNit = true;
+      return consulta(_selectSinNit);
+    }
   }
 
   /// Inserta una orden nueva y devuelve el registro con su `id` asignado.
@@ -112,16 +168,26 @@ class OrdenDeTrabajoService {
     Future<List<Map<String, dynamic>>> Function(Map<String, dynamic> datos)
     operacion,
   ) async {
+    // Cuando ya se sabe que las columnas no existen, se escribe sin ellas
+    // desde el principio: reintentar con la misma operación volvería a fallar.
+    if (!hayColumnasNuevas) {
+      return operacion(_sinColumnasNuevas(datos));
+    }
+
     try {
       return await operacion(datos);
     } on PostgrestException catch (e) {
-      if (e.code != 'PGRST204' || !hayColumnasNuevas) rethrow;
+      if (e.code != 'PGRST204') rethrow;
 
       hayColumnasNuevas = false;
-      final sinNuevas = Map<String, dynamic>.from(datos)
-        ..removeWhere((clave, _) => _columnasNuevas.contains(clave));
-      return operacion(sinNuevas);
+      return operacion(_sinColumnasNuevas(datos));
     }
+  }
+
+  /// Copia de [datos] sin las columnas nuevas (`kilometraje`, `anticipo`).
+  Map<String, dynamic> _sinColumnasNuevas(Map<String, dynamic> datos) {
+    return Map<String, dynamic>.from(datos)
+      ..removeWhere((clave, _) => _columnasNuevas.contains(clave));
   }
 
   /// Elimina una orden.

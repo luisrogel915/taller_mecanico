@@ -84,10 +84,11 @@ class ReciboService {
             ['Estado', orden.estado.etiqueta],
             ['Kilometraje de ingreso', _kilometraje(orden.kilometraje)],
           ]),
-          _bloque('Cliente', [
-            ['Nombre', cliente?.nombreCompleto ?? 'No disponible'],
+          _bloque('Datos del cliente', [
+            ['Nombre completo', cliente?.nombreCompleto ?? 'No disponible'],
+            ['NIT / C/F', cliente?.nit ?? 'No disponible'],
             ['Teléfono', _noVacio(cliente?.telefono)],
-            ['Correo', _noVacio(cliente?.correo)],
+            ['Correo electrónico', _noVacio(cliente?.correo)],
             ['Dirección', _noVacio(cliente?.direccion)],
           ]),
           _bloque('Vehículo', [

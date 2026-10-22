@@ -28,6 +28,8 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
       TextEditingController(text: widget.cliente?.nombre ?? '');
   late final TextEditingController _apellido =
       TextEditingController(text: widget.cliente?.apellido ?? '');
+  late final TextEditingController _nit =
+      TextEditingController(text: widget.cliente?.nit ?? '');
   late final TextEditingController _telefono =
       TextEditingController(text: widget.cliente?.telefono ?? '');
   late final TextEditingController _correo =
@@ -41,6 +43,7 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
   void dispose() {
     _nombre.dispose();
     _apellido.dispose();
+    _nit.dispose();
     _telefono.dispose();
     _correo.dispose();
     _direccion.dispose();
@@ -54,10 +57,14 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
 
     setState(() => _guardando = true);
 
+    final nit = _nit.text.trim();
+
     final cliente = Cliente(
       id: widget.cliente?.id,
       nombre: _nombre.text.trim(),
       apellido: _apellido.text.trim(),
+      // Si el cliente no declara NIT se guarda "C/F" (Consumidor Final).
+      nit: nit.isEmpty ? Cliente.nitPorDefecto : nit,
       telefono: _telefono.text.trim(),
       correo: _correo.text.trim().isEmpty ? null : _correo.text.trim(),
       direccion: _direccion.text.trim().isEmpty ? null : _direccion.text.trim(),
@@ -69,6 +76,17 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
           : await _servicio.guardarCliente(cliente);
 
       if (!mounted) return;
+
+      // Si la base de datos todavía no tiene la columna `nit`, el cliente se
+      // guardó igual pero sin NIT. Se avisa para que el usuario aplique el
+      // bloque 5 del esquema.
+      if (!_servicio.hayColumnaNit) {
+        AppSnack.info(
+          context,
+          'El cliente se guardó sin NIT: falta aplicar el bloque 5 de '
+          'supabase/schema.sql en Supabase.',
+        );
+      }
 
       // El mensaje de éxito lo muestra el listado, que es quien recarga los
       // datos al volver de este formulario.
@@ -93,6 +111,7 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
               TextFormField(
+                key: const Key('campo-nombre'),
                 controller: _nombre,
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
@@ -111,6 +130,7 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
               ),
               const SizedBox(height: 16),
               TextFormField(
+                key: const Key('campo-apellido'),
                 controller: _apellido,
                 textCapitalization: TextCapitalization.words,
                 decoration: const InputDecoration(
@@ -128,7 +148,22 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
                 },
               ),
               const SizedBox(height: 16),
+              // El NIT es opcional: no lleva validator porque si se deja
+              // vacío se guarda "C/F" (Consumidor Final).
               TextFormField(
+                key: const Key('campo-nit'),
+                controller: _nit,
+                textCapitalization: TextCapitalization.characters,
+                decoration: const InputDecoration(
+                  labelText: 'NIT / C/F',
+                  prefixIcon: Icon(Icons.badge_outlined),
+                  helperText: 'Si lo dejas vacío se guarda como C/F '
+                      '(Consumidor Final)',
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('campo-telefono'),
                 controller: _telefono,
                 keyboardType: TextInputType.phone,
                 decoration: const InputDecoration(
@@ -147,6 +182,7 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
               ),
               const SizedBox(height: 16),
               TextFormField(
+                key: const Key('campo-correo'),
                 controller: _correo,
                 keyboardType: TextInputType.emailAddress,
                 decoration: const InputDecoration(
@@ -167,6 +203,7 @@ class _ClienteFormScreenState extends State<ClienteFormScreen> {
               ),
               const SizedBox(height: 16),
               TextFormField(
+                key: const Key('campo-direccion'),
                 controller: _direccion,
                 textCapitalization: TextCapitalization.sentences,
                 maxLines: 2,
