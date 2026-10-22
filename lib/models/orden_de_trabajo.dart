@@ -4,8 +4,8 @@ import 'vehiculo.dart';
 /// Orden de trabajo del taller.
 ///
 /// Mapea la tabla `public.orden_de_trabajo` de PostgreSQL:
-/// `id, vehiculo_id, fecha_de_ingreso, estado, costo, fecha_de_entrega,
-///  descripcion_del_caso, created_at`
+/// `id, vehiculo_id, fecha_de_ingreso, estado, costo, anticipo, kilometraje,
+///  fecha_de_entrega, descripcion_del_caso, created_at`
 class OrdenDeTrabajo {
   const OrdenDeTrabajo({
     this.id,
@@ -13,6 +13,8 @@ class OrdenDeTrabajo {
     required this.fechaDeIngreso,
     required this.estado,
     required this.costo,
+    this.anticipo = 0,
+    this.kilometraje,
     this.fechaDeEntrega,
     this.descripcionDelCaso,
     this.vehiculo,
@@ -34,8 +36,19 @@ class OrdenDeTrabajo {
   /// Estado de la orden. Columna `enum(estado_orden)`.
   final EstadoOrden estado;
 
-  /// Costo de la reparación. Columna `numeric`.
+  /// Costo estimado de la reparación. Columna `numeric`.
   final double costo;
+
+  /// Monto que el cliente deja abonado por adelantado. Columna `numeric`.
+  ///
+  /// Es `0` cuando el cliente no ha abonado nada.
+  final double anticipo;
+
+  /// Kilometraje con el que ingresa el vehículo al taller. Columna `integer`.
+  ///
+  /// Es `null` cuando no se registró: las órdenes anteriores a este campo no
+  /// tienen kilometraje y no se inventa uno.
+  final int? kilometraje;
 
   /// Fecha de entrega. Columna `date`, opcional.
   final DateTime? fechaDeEntrega;
@@ -47,6 +60,13 @@ class OrdenDeTrabajo {
   /// join `vehiculos(*,Cliente(*))`.
   final Vehiculo? vehiculo;
 
+  /// Saldo pendiente: lo que el cliente debe pagar al retirar el vehículo.
+  ///
+  /// La base de datos lo calcula con una columna generada
+  /// (`costo - anticipo`). Aquí se repite la misma fórmula para que el valor
+  /// sea correcto aunque el bloque 4 del esquema todavía no se haya aplicado.
+  double get saldoPendiente => costo - anticipo;
+
   /// Construye una orden desde una fila de PostgreSQL.
   factory OrdenDeTrabajo.fromMap(Map<String, dynamic> map) {
     return OrdenDeTrabajo(
@@ -56,6 +76,8 @@ class OrdenDeTrabajo {
       estado: EstadoOrden.fromPostgres(map['estado'] as String?) ??
           EstadoOrden.pendiente,
       costo: _toDouble(map['costo']),
+      anticipo: _toDouble(map['anticipo']),
+      kilometraje: _toInt(map['kilometraje']),
       fechaDeEntrega: _toDate(map['fecha_de_entrega']),
       descripcionDelCaso: map['descripcion_del_caso'] as String?,
       vehiculo: _vehiculoAnidado(map['vehiculos']),
@@ -67,6 +89,9 @@ class OrdenDeTrabajo {
   /// Las fechas se envían en formato `YYYY-MM-DD`, que es lo que acepta la
   /// columna `date`. `id` se omite cuando es `null` para que PostgreSQL use
   /// la secuencia.
+  ///
+  /// `saldo_pendiente` no se envía: es una columna generada por PostgreSQL y
+  /// la base de datos rechaza las escrituras en las columnas generadas.
   Map<String, dynamic> toMap() {
     final map = <String, dynamic>{
       'vehiculo_id': vehiculoId,
@@ -75,6 +100,8 @@ class OrdenDeTrabajo {
           : _formatFecha(fechaDeIngreso!),
       'estado': estado.toPostgres(),
       'costo': costo,
+      'anticipo': anticipo,
+      'kilometraje': kilometraje,
       'fecha_de_entrega':
           fechaDeEntrega == null ? null : _formatFecha(fechaDeEntrega!),
       'descripcion_del_caso': descripcionDelCaso,
@@ -92,6 +119,8 @@ class OrdenDeTrabajo {
     DateTime? fechaDeIngreso,
     EstadoOrden? estado,
     double? costo,
+    double? anticipo,
+    int? kilometraje,
     DateTime? fechaDeEntrega,
     String? descripcionDelCaso,
     Vehiculo? vehiculo,
@@ -102,6 +131,8 @@ class OrdenDeTrabajo {
       fechaDeIngreso: fechaDeIngreso ?? this.fechaDeIngreso,
       estado: estado ?? this.estado,
       costo: costo ?? this.costo,
+      anticipo: anticipo ?? this.anticipo,
+      kilometraje: kilometraje ?? this.kilometraje,
       fechaDeEntrega: fechaDeEntrega ?? this.fechaDeEntrega,
       descripcionDelCaso: descripcionDelCaso ?? this.descripcionDelCaso,
       vehiculo: vehiculo ?? this.vehiculo,

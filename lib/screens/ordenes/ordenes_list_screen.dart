@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/busqueda.dart';
+import '../../core/formato.dart';
 import '../../core/lista_controller.dart';
 import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
@@ -450,12 +451,30 @@ class _OrdenCard extends StatelessWidget {
                     ),
                   ],
                   const Spacer(),
-                  Text(
-                    '\$${orden.costo.toStringAsFixed(2)}',
-                    style: tema.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: tema.colorScheme.primary,
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        formatearDinero(orden.costo),
+                        style: tema.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: tema.colorScheme.primary,
+                        ),
+                      ),
+                      // El saldo solo aporta información cuando el cliente
+                      // abonó algo: sin anticipo, el saldo es el costo.
+                      if (orden.anticipo > 0) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'Saldo ${formatearDinero(orden.saldoPendiente)}',
+                          style: tema.textTheme.bodySmall?.copyWith(
+                            color: orden.saldoPendiente > 0
+                                ? tema.colorScheme.onSurfaceVariant
+                                : tema.colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),

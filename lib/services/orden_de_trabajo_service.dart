@@ -21,6 +21,15 @@ class OrdenDeTrabajoService {
   static const String _selectConVehiculo =
       '*,vehiculos(*,Cliente(id,nombre,apellido))';
 
+  /// Columnas que solo existen después de aplicar el bloque 4 del esquema.
+  static const List<String> _columnasNuevas = ['kilometraje', 'anticipo'];
+
+  /// `false` cuando la base de datos todavía no tiene esas columnas.
+  ///
+  /// Se consulta al guardar para poder avisar al usuario de que el
+  /// kilometraje y el anticipo no se pudieron guardar.
+  bool hayColumnasNuevas = true;
+
   /// Obtiene todas las órdenes, más recientes primero.
   Future<List<OrdenDeTrabajo>> obtenerOrdenes() async {
     return _ejecutar('obtener las órdenes', () async {
@@ -60,12 +69,11 @@ class OrdenDeTrabajoService {
   /// Inserta una orden nueva y devuelve el registro con su `id` asignado.
   Future<OrdenDeTrabajo> guardarOrden(OrdenDeTrabajo orden) async {
     return _ejecutar('guardar la orden', () async {
-      final respuesta = await _db
-          .from('orden_de_trabajo')
-          .insert(orden.toMap())
-          .select()
-          .single();
-      return OrdenDeTrabajo.fromMap(respuesta);
+      final respuesta = await _escribir(
+        orden.toMap(),
+        (datos) => _db.from('orden_de_trabajo').insert(datos).select(),
+      );
+      return OrdenDeTrabajo.fromMap(respuesta.single);
     });
   }
 
@@ -76,14 +84,44 @@ class OrdenDeTrabajoService {
       throw const AppException('No se puede actualizar una orden sin id');
     }
     return _ejecutar('actualizar la orden', () async {
-      final respuesta = await _db
-          .from('orden_de_trabajo')
-          .update(orden.toMap())
-          .eq('id', id)
-          .select()
-          .single();
-      return OrdenDeTrabajo.fromMap(respuesta);
+      final respuesta = await _escribir(
+        orden.toMap(),
+        (datos) => _db
+            .from('orden_de_trabajo')
+            .update(datos)
+            .eq('id', id)
+            .select(),
+      );
+      return OrdenDeTrabajo.fromMap(respuesta.single);
     });
+  }
+
+  /// Ejecuta una escritura y, si la base de datos todavía no tiene las
+  /// columnas nuevas, la reintenta sin ellas.
+  ///
+  /// PostgREST responde `PGRST204` ("Could not find the 'anticipo' column ...")
+  /// cuando se envía una columna que su caché de esquema todavía no conoce.
+  /// En ese caso la orden se guarda igual, pero sin kilometraje ni anticipo:
+  /// es preferible a que no se pueda guardar ninguna orden hasta que el
+  /// usuario aplique el `ALTER TABLE`.
+  ///
+  /// El reintento es seguro: el error se produce al resolver las columnas,
+  /// antes de tocar la fila, así que no se escribe nada en el intento fallido.
+  Future<List<Map<String, dynamic>>> _escribir(
+    Map<String, dynamic> datos,
+    Future<List<Map<String, dynamic>>> Function(Map<String, dynamic> datos)
+    operacion,
+  ) async {
+    try {
+      return await operacion(datos);
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST204' || !hayColumnasNuevas) rethrow;
+
+      hayColumnasNuevas = false;
+      final sinNuevas = Map<String, dynamic>.from(datos)
+        ..removeWhere((clave, _) => _columnasNuevas.contains(clave));
+      return operacion(sinNuevas);
+    }
   }
 
   /// Elimina una orden.

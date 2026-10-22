@@ -29,7 +29,8 @@ App Flutter (Material 3) para gestionar un taller mecánico sobre Supabase
 
 3. Aplica las políticas RLS. Abre `supabase/schema.sql` en el **SQL Editor** de
    Supabase y ejecuta el bloque 2 (el bloque 1 es solo diagnóstico, el bloque 3
-   es el de las fotos del vehículo y el bloque 4 son notas de seguridad).
+   es el de las fotos del vehículo, el bloque 4 el del cobro de las órdenes y el
+   bloque 5 son notas de seguridad).
 
 4. Ejecuta la app:
 
@@ -117,6 +118,53 @@ Solo en el campo **Descripción del caso** de las órdenes:
 > La app funciona igual sin ese bloque: `Vehiculo.toMap()` omite `foto_url`
 > cuando es `null`, así que solo se pierde la foto.
 
+### 7. Control operativo y financiero de las órdenes
+
+La orden de trabajo lleva tres datos nuevos de cobro:
+
+| Campo             | Tipo      | Qué es                                                  |
+|-------------------|-----------|---------------------------------------------------------|
+| `kilometraje`     | `integer` | Kilometraje con el que ingresa el vehículo (opcional).   |
+| `anticipo`        | `numeric` | Monto que el cliente deja abonado (0 si no abona nada). |
+| `saldo_pendiente` | `numeric` | Columna **generada**: `costo - anticipo`.               |
+
+- En el formulario (`lib/screens/ordenes/orden_form_screen.dart`) hay un campo
+  numérico de **kilometraje** y otro de **anticipo / abono**.
+- Debajo hay un **resumen que se recalcula mientras se escribe** con el costo
+  estimado, el anticipo y el saldo pendiente. Si el anticipo supera el costo, el
+  saldo sale en rojo y se avisa, pero no bloquea el guardado (a veces el
+  cliente abona de más).
+- El listado muestra el **saldo pendiente** junto al costo, pero solo cuando hay
+  anticipo: sin anticipo el saldo es el costo y no aporta información.
+- El recibo en PDF incluye el **kilometraje de ingreso** y un **resumen de
+  cobro** con el costo total, el anticipo recibido y el saldo pendiente
+  destacado.
+
+**Pasos en Supabase (SQL Editor):** ejecuta el bloque 4 de
+`supabase/schema.sql`. Es idempotente, así que se puede repetir sin romper nada.
+
+```sql
+alter table public.orden_de_trabajo
+    add column if not exists kilometraje integer;
+
+alter table public.orden_de_trabajo
+    add column if not exists anticipo numeric not null default 0;
+
+alter table public.orden_de_trabajo
+    add column if not exists saldo_pendiente numeric
+    generated always as (coalesce(costo, 0) - coalesce(anticipo, 0)) stored;
+```
+
+> **La app funciona igual sin ese bloque.** Al guardar una orden, el servicio
+> detecta que la base de datos todavía no conoce las columnas (`PGRST204`),
+> la guarda **sin** kilometraje ni anticipo y avisa con un `SnackBar` de que
+> falta aplicar el bloque 4. Ninguna orden se queda sin registrar.
+>
+> `saldo_pendiente` es una columna generada: PostgreSQL la calcula siempre, así
+> que nunca puede quedar desfasada, y la app **nunca escribe en ella** (rechaza
+> las escrituras en columnas generadas). El modelo Dart repite la misma
+> fórmula en `OrdenDeTrabajo.saldoPendiente`.
+
 ---
 
 ## Estructura del proyecto
@@ -127,6 +175,7 @@ lib/
 ├── core/
 │   ├── app_exception.dart          Excepción tipada con mensaje en español
 │   ├── busqueda.dart               Normalización de texto para el buscador
+│   ├── formato.dart                Formato de importes (signo y moneda)
 │   ├── lista_controller.dart       ListaController<T>: carga y refresco
 │   └── theme.dart                  Tema Material 3 del taller
 ├── models/
@@ -180,6 +229,10 @@ lib/
 - **Los datos no se alteran al abrir un formulario.** `costo` no se redondea a
   2 decimales (la columna es `numeric`) y una `fecha_de_ingreso` vacía se
   mantiene vacía en vez de convertirse en la fecha de hoy.
+- **La app no se rompe si falta un `ALTER TABLE`.** Al escribir en una tabla
+  con columnas que la base de datos todavía no conoce, PostgREST responde
+  `PGRST204`: el servicio reintenta la escritura **sin** esas columnas y
+  avisa, en vez de impedir que se registren órdenes o vehículos.
 - **Borrado con confirmación** y comprobación de que la fila se borró de
   verdad: con RLS restrictivo, PostgREST responde `200` con un array vacío y
   sin error.
@@ -203,7 +256,7 @@ lib/
 |----------------------|-----------------------------------------------------------------------------|
 | `Cliente`            | `id`, `nombre`, `apellido`, `telefono`, `correo`, `direccion`, `created_at`  |
 | `vehiculos`          | `id`, `cliente_id`, `modelo`, `marca`, `año`, `placa`, `foto_url`, `created_at` |
-| `orden_de_trabajo`   | `id`, `vehiculo_id`, `fecha_de_ingreso`, `estado`, `costo`, `fecha_de_entrega`, `descripcion_del_caso`, `created_at` |
+| `orden_de_trabajo`   | `id`, `vehiculo_id`, `fecha_de_ingreso`, `estado`, `costo`, `anticipo`, `kilometraje`, `saldo_pendiente`, `fecha_de_entrega`, `descripcion_del_caso`, `created_at` |
 
 `estado` usa el enum `estado_orden` (`pendiente`, `en_proceso`, `entregado`).
 La columna del año se llama `año` en PostgreSQL y `anio` en Dart, porque Dart no
@@ -212,17 +265,21 @@ admite la eñe en los identificadores.
 `foto_url` es opcional y guarda la URL pública de la foto en el bucket
 `fotos-vehiculos` (ver bloque 3 de `supabase/schema.sql`).
 
+`anticipo` y `kilometraje` los añade el bloque 4 de `supabase/schema.sql`, y
+`saldo_pendiente` es una **columna generada** (`costo - anticipo`): la calcula
+PostgreSQL, la app no la escribe.
+
 ---
 
 ## Pruebas
 
 ```powershell
 flutter analyze   # sin errores
-flutter test      # 57 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
+flutter test      # 74 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
 ```
 
 - `test/models_test.dart` — mapeo de filas, formato de fechas, enum de estado,
-  omisión del `id`, joins embebidos.
+  omisión del `id`, joins embebidos, kilometraje/anticipo y cálculo del saldo.
 - `test/widget_test.dart` — estados de `AsyncView`, `ListaController`,
   normalización de la búsqueda, validaciones de formulario, listados, filtro por
   estado, confirmación de borrado, generación del PDF y dictado por voz.
@@ -231,6 +288,9 @@ flutter test      # 57 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
   registro nuevo aparece en la lista sin tocar nada.
   El PDF se cubre con el diálogo de datos del taller: precarga de lo
   guardado, cancelación, guardado de los datos y validación del nombre.
+  El recibo también se comprueba **por dentro**: se descomprimen los flujos
+  del PDF y se comprueba que aparecen el kilometraje, el costo, el anticipo y
+  el saldo pendiente.
 - `test/supabase_live_test.dart` — pruebas opcionales contra la base de datos
   real. Se omiten salvo que se defina `SUPABASE_LIVE=1`:
 

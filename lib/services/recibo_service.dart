@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../core/formato.dart';
 import '../models/orden_de_trabajo.dart';
 import '../models/taller_config.dart';
 
@@ -81,6 +82,7 @@ class ReciboService {
             ['Fecha de ingreso', _fecha(orden.fechaDeIngreso)],
             ['Fecha de entrega', _fecha(orden.fechaDeEntrega)],
             ['Estado', orden.estado.etiqueta],
+            ['Kilometraje de ingreso', _kilometraje(orden.kilometraje)],
           ]),
           _bloque('Cliente', [
             ['Nombre', cliente?.nombreCompleto ?? 'No disponible'],
@@ -99,7 +101,7 @@ class ReciboService {
                 ? 'Sin descripción registrada.'
                 : orden.descripcionDelCaso!.trim(),
           ),
-          _total(orden.costo),
+          _resumenCobro(orden),
           pw.SizedBox(height: 24),
           _firmas(),
           pw.SizedBox(height: 16),
@@ -262,27 +264,64 @@ class ReciboService {
     );
   }
 
-  /// Recuadro con el total a pagar.
-  pw.Widget _total(double costo) {
+  /// Recuadro con el resumen del cobro.
+  ///
+  /// Muestra el costo total del trabajo, el anticipo que dejó el cliente y el
+  /// saldo pendiente que debe pagar al retirar el vehículo.
+  pw.Widget _resumenCobro(OrdenDeTrabajo orden) {
     return pw.Container(
       padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: pw.BoxDecoration(
-        color: PdfColors.grey200,
+        border: pw.Border.all(color: PdfColors.grey400),
         borderRadius: pw.BorderRadius.circular(6),
       ),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      child: pw.Column(
         children: [
-          pw.Text(
-            'Total a pagar',
-            style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.Text(
-            '\$${costo.toStringAsFixed(2)}',
-            style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold),
+          _filaCobro('Costo total del trabajo', orden.costo),
+          pw.SizedBox(height: 4),
+          _filaCobro('Anticipo / abono recibido', orden.anticipo),
+          pw.SizedBox(height: 8),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: pw.BoxDecoration(
+              color: PdfColors.grey200,
+              borderRadius: pw.BorderRadius.circular(4),
+            ),
+            child: _filaCobro(
+              'SALDO PENDIENTE',
+              orden.saldoPendiente,
+              destacado: true,
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Fila del resumen de cobro: concepto a la izquierda, importe a la derecha.
+  pw.Widget _filaCobro(
+    String concepto,
+    double valor, {
+    bool destacado = false,
+  }) {
+    return pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      children: [
+        pw.Text(
+          concepto,
+          style: pw.TextStyle(
+            fontSize: destacado ? 11 : 10,
+            fontWeight: destacado ? pw.FontWeight.bold : pw.FontWeight.normal,
+          ),
+        ),
+        pw.Text(
+          formatearDinero(valor),
+          style: pw.TextStyle(
+            fontSize: destacado ? 13 : 11,
+            fontWeight: destacado ? pw.FontWeight.bold : pw.FontWeight.normal,
+          ),
+        ),
+      ],
     );
   }
 
@@ -336,6 +375,12 @@ class ReciboService {
     final dia = fecha.day.toString().padLeft(2, '0');
     final mes = fecha.month.toString().padLeft(2, '0');
     return '$dia/$mes/${fecha.year}';
+  }
+
+  /// Formatea el kilometraje de ingreso.
+  static String _kilometraje(int? kilometraje) {
+    if (kilometraje == null) return 'No disponible';
+    return '$kilometraje km';
   }
 
   /// Evita que el PDF muestre "null" en los campos sin dato.

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -492,6 +493,55 @@ void main() {
       expect(find.text('Mazda 3'), findsNothing);
     });
 
+    testWidgets('muestra el saldo pendiente cuando la orden tiene anticipo',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 1,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+                anticipo: 100000,
+              ),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(r'$450000.00'), findsOneWidget);
+      expect(find.text(r'Saldo $350000.00'), findsOneWidget);
+    });
+
+    testWidgets('no muestra el saldo si la orden no tiene anticipo',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 1,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+              ),
+            ]),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(r'$450000.00'), findsOneWidget);
+      expect(
+        find.textContaining('Saldo'),
+        findsNothing,
+        reason: 'Sin anticipo el saldo es el costo: no aporta información',
+      );
+    });
+
     testWidgets('combina la búsqueda con el filtro de estado', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -559,7 +609,10 @@ void main() {
       await tester.tap(find.text('Toyota Corolla · ABC123').last);
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextFormField).first, '150000');
+      await tester.enterText(
+        find.byKey(const Key('campo-costo')),
+        '150000',
+      );
       await tester.tap(find.text('Registrar orden'));
       await tester.pumpAndSettle();
 
@@ -835,6 +888,39 @@ void main() {
         modelo: 'Corolla',
       )), 'recibo-orden-3.pdf');
     });
+
+    test('el recibo muestra el kilometraje, el costo, el anticipo y el saldo',
+        () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+          anticipo: 111111.11,
+          kilometraje: 12345,
+        ),
+        datos: const TallerConfig(
+          nombre: 'Taller Uno',
+          nit: 'NIT-1',
+          telefono: '5555-5555',
+        ),
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, contains('12345'), reason: 'Falta el kilometraje de ingreso');
+      expect(texto, contains('450000.00'), reason: 'Falta el costo total');
+      expect(texto, contains('111111.11'), reason: 'Falta el anticipo');
+      expect(
+        texto,
+        contains('338888.89'),
+        reason: 'Falta el saldo pendiente (450000 - 111111.11)',
+      );
+      expect(texto, contains('SALDO'), reason: 'Falta el rótulo del saldo');
+    });
   });
 
   group('TallerService', () {
@@ -1003,7 +1089,10 @@ void main() {
 
       // Con el costo rellenado la validación del formulario pasa y el
       // guardián de "selecciona el vehículo" es el que avisa.
-      await tester.enterText(find.byType(TextFormField).first, '150000');
+      await tester.enterText(
+        find.byKey(const Key('campo-costo')),
+        '150000',
+      );
       await tester.tap(find.text('Registrar orden'));
       await tester.pumpAndSettle();
 
@@ -1059,6 +1148,181 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byIcon(Icons.mic_rounded), findsNothing);
+    });
+
+    testWidgets('muestra los campos de kilometraje y de anticipo',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      expect(find.byKey(const Key('campo-kilometraje')), findsOneWidget);
+      expect(find.byKey(const Key('campo-anticipo')), findsOneWidget);
+    });
+
+    testWidgets('calcula el saldo pendiente mientras se escribe', (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      await tester.enterText(find.byKey(const Key('campo-costo')), '450000');
+      await tester.enterText(find.byKey(const Key('campo-anticipo')), '100000');
+      await tester.pumpAndSettle();
+
+      expect(find.text('Costo estimado'), findsOneWidget);
+      expect(find.text('Saldo pendiente'), findsOneWidget);
+      expect(find.text(r'$450000.00'), findsOneWidget);
+      expect(find.text(r'$100000.00'), findsOneWidget);
+      expect(find.text(r'$350000.00'), findsOneWidget);
+    });
+
+    testWidgets('avisa cuando el anticipo supera el costo estimado',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      await tester.enterText(find.byKey(const Key('campo-costo')), '1000');
+      await tester.enterText(find.byKey(const Key('campo-anticipo')), '1500');
+      await tester.pumpAndSettle();
+
+      expect(find.text('El anticipo supera el costo estimado'), findsOneWidget);
+      expect(find.text(r'-$500.00'), findsOneWidget);
+    });
+
+    testWidgets('rechaza un kilometraje que no es un número entero',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('campo-kilometraje')),
+        '45.5',
+      );
+      await tester.tap(find.text('Registrar orden'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('El kilometraje debe ser un número entero'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('rechaza un anticipo negativo', (tester) async {
+      _superficieAmplia(tester);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: _FakeOrdenService(),
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('campo-anticipo')),
+        '-5000',
+      );
+      await tester.tap(find.text('Registrar orden'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('El anticipo no puede ser negativo'), findsOneWidget);
+    });
+
+    testWidgets('guarda el kilometraje y el anticipo de la orden',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      final servicio = _FakeOrdenService(vehiculos: [_vehiculo()]);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: servicio,
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Toyota Corolla · ABC123').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('campo-costo')), '450000');
+      await tester.enterText(find.byKey(const Key('campo-anticipo')), '100000');
+      await tester.enterText(find.byKey(const Key('campo-kilometraje')), '45000');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Registrar orden'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.guardadas, hasLength(1));
+      final guardada = servicio.guardadas.single;
+      expect(guardada.kilometraje, 45000);
+      expect(guardada.anticipo, 100000.0);
+      expect(guardada.saldoPendiente, 350000.0);
+    });
+
+    testWidgets('deja el kilometraje vacío si el usuario no lo escribe',
+        (tester) async {
+      _superficieAmplia(tester);
+
+      final servicio = _FakeOrdenService(vehiculos: [_vehiculo()]);
+
+      await _abrirFormulario(
+        tester,
+        OrdenFormScreen(
+          ordenService: servicio,
+          vehiculoService: _FakeVehiculoService([_vehiculo()]),
+          vozService: VozServiceSimulado(),
+        ),
+      );
+
+      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Toyota Corolla · ABC123').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byKey(const Key('campo-costo')), '450000');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Registrar orden'));
+      await tester.pumpAndSettle();
+
+      expect(servicio.guardadas, hasLength(1));
+      expect(servicio.guardadas.single.kilometraje, isNull);
+      expect(servicio.guardadas.single.anticipo, 0);
     });
   });
 
@@ -1140,6 +1404,8 @@ OrdenDeTrabajo _orden({
   required EstadoOrden estado,
   required String marca,
   required String modelo,
+  double anticipo = 0,
+  int? kilometraje,
 }) {
   return OrdenDeTrabajo(
     id: id,
@@ -1147,6 +1413,8 @@ OrdenDeTrabajo _orden({
     fechaDeIngreso: DateTime(2026, 3, 14),
     estado: estado,
     costo: 450000,
+    anticipo: anticipo,
+    kilometraje: kilometraje,
     vehiculo: _vehiculo(marca: marca, modelo: modelo),
   );
 }
@@ -1304,4 +1572,69 @@ class _FakeImpresor implements ImpresorService {
     this.bytes = bytes;
     this.nombre = nombre;
   }
+}
+
+/// Extrae el texto legible de un PDF generado por el paquete `pdf`.
+///
+/// Los flujos de contenido van comprimidos con Flate: se inflan y se lee el
+/// texto que el paquete escribe (`[(...)]TJ`).
+///
+/// Usa `dart:io` para descomprimir, así que esta prueba solo corre en la VM.
+String _textoDelPdf(Uint8List bytes) {
+  final texto = StringBuffer();
+  final datos = bytes;
+
+  var pos = 0;
+  while (true) {
+    final inicio = _indiceDe(datos, 'stream', pos);
+    if (inicio < 0) break;
+
+    final fin = _indiceDe(datos, 'endstream', inicio);
+    if (fin < 0) break;
+
+    // El contenido empieza tras "stream" y su salto de línea.
+    var contenido = inicio + 'stream'.length;
+    while (contenido < fin &&
+        (datos[contenido] == 0x0d || datos[contenido] == 0x0a)) {
+      contenido++;
+    }
+
+    // Y termina antes del salto de línea que precede a "endstream".
+    var finContenido = fin;
+    while (finContenido > contenido &&
+        (datos[finContenido - 1] == 0x0d || datos[finContenido - 1] == 0x0a)) {
+      finContenido--;
+    }
+
+    try {
+      final inflado = ZLibCodec().decode(
+        datos.sublist(contenido, finContenido),
+      );
+      texto.write(latin1.decode(inflado, allowInvalid: true));
+    } catch (_) {
+      // Los flujos que no son de contenido (las fotos) no se pueden inflar.
+    }
+
+    pos = fin + 'endstream'.length;
+  }
+
+  return texto.toString();
+}
+
+/// Devuelve la posición de [texto] dentro de [datos], o -1 si no aparece.
+int _indiceDe(Uint8List datos, String texto, int desde) {
+  final patrono = latin1.encode(texto);
+
+  for (var i = desde; i + patrono.length <= datos.length; i++) {
+    var coincide = true;
+    for (var j = 0; j < patrono.length; j++) {
+      if (datos[i + j] != patrono[j]) {
+        coincide = false;
+        break;
+      }
+    }
+    if (coincide) return i;
+  }
+
+  return -1;
 }

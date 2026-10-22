@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/formato.dart';
 import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
 import '../../models/vehiculo.dart';
@@ -51,6 +52,12 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
   late final TextEditingController _costo = TextEditingController(
     text: widget.orden == null ? '' : _formatearCosto(widget.orden!.costo),
   );
+  late final TextEditingController _anticipo = TextEditingController(
+    text: widget.orden == null ? '' : _formatearCosto(widget.orden!.anticipo),
+  );
+  late final TextEditingController _kilometraje = TextEditingController(
+    text: widget.orden?.kilometraje?.toString() ?? '',
+  );
   late final TextEditingController _descripcion = TextEditingController(
     text: widget.orden?.descripcionDelCaso ?? '',
   );
@@ -93,6 +100,8 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
   @override
   void dispose() {
     _costo.dispose();
+    _anticipo.dispose();
+    _kilometraje.dispose();
     _descripcion.dispose();
     if (_vozPropia) _vozService.dispose();
     super.dispose();
@@ -171,6 +180,8 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
       fechaDeIngreso: _fechaIngreso,
       estado: _estado,
       costo: double.parse(_costo.text.trim().replaceAll(',', '.')),
+      anticipo: _leerNumero(_anticipo.text),
+      kilometraje: _leerEntero(_kilometraje.text),
       fechaDeEntrega: _fechaEntrega,
       descripcionDelCaso:
           _descripcion.text.trim().isEmpty ? null : _descripcion.text.trim(),
@@ -182,6 +193,17 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
           : await _ordenService.guardarOrden(orden);
 
       if (!mounted) return;
+
+      // Si la base de datos todavía no tiene las columnas nuevas, la orden se
+      // guardó igual pero sin kilometraje ni anticipo. Se avisa para que el
+      // usuario aplique el bloque 4 del esquema.
+      if (!_ordenService.hayColumnasNuevas) {
+        AppSnack.info(
+          context,
+          'La orden se guardó sin kilometraje ni anticipo: falta aplicar el '
+          'bloque 4 de supabase/schema.sql en Supabase.',
+        );
+      }
 
       // El mensaje de éxito lo muestra el listado, que es quien recarga los
       // datos al volver de este formulario.
@@ -223,6 +245,23 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
       return valor.toStringAsFixed(0);
     }
     return valor.toString();
+  }
+
+  /// Lee un número del campo, aceptando coma o punto decimal.
+  ///
+  /// Un campo vacío significa `0`: es el caso del anticipo cuando el cliente
+  /// no ha abonado nada.
+  static double _leerNumero(String texto) {
+    final limpio = texto.trim().replaceAll(',', '.');
+    if (limpio.isEmpty) return 0;
+    return double.tryParse(limpio) ?? 0;
+  }
+
+  /// Lee un entero del campo. Un campo vacío significa `null`.
+  static int? _leerEntero(String texto) {
+    final limpio = texto.trim();
+    if (limpio.isEmpty) return null;
+    return int.tryParse(limpio);
   }
 
   @override
@@ -350,12 +389,38 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
               ),
               const SizedBox(height: 16),
               TextFormField(
+                key: const Key('campo-kilometraje'),
+                controller: _kilometraje,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Kilometraje de ingreso',
+                  prefixIcon: Icon(Icons.speed_rounded),
+                  helperText: 'Kilometraje con el que ingresa el vehículo',
+                ),
+                validator: (valor) {
+                  final texto = valor?.trim() ?? '';
+                  // El kilometraje es opcional: las órdenes anteriores a este
+                  // campo no lo tienen y no se inventa uno.
+                  if (texto.isEmpty) return null;
+                  final kilometraje = int.tryParse(texto);
+                  if (kilometraje == null) {
+                    return 'El kilometraje debe ser un número entero';
+                  }
+                  if (kilometraje < 0) {
+                    return 'El kilometraje no puede ser negativo';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('campo-costo'),
                 controller: _costo,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 decoration: const InputDecoration(
-                  labelText: 'Costo *',
+                  labelText: 'Costo estimado *',
                   prefixIcon: Icon(Icons.payments_outlined),
                   helperText: 'Escribe 0 si aún no se cotiza',
                 ),
@@ -366,6 +431,43 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
                   if (costo == null) return 'Ingresa un número válido';
                   if (costo < 0) return 'El costo no puede ser negativo';
                   return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('campo-anticipo'),
+                controller: _anticipo,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Anticipo / abono',
+                  prefixIcon: Icon(Icons.savings_outlined),
+                  helperText: 'Monto que el cliente deja abonado',
+                ),
+                validator: (valor) {
+                  final texto = valor?.trim().replaceAll(',', '.') ?? '';
+                  // Vacío significa que el cliente no ha abonado nada.
+                  if (texto.isEmpty) return null;
+                  final anticipo = double.tryParse(texto);
+                  if (anticipo == null) return 'Ingresa un número válido';
+                  if (anticipo < 0) {
+                    return 'El anticipo no puede ser negativo';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              ListenableBuilder(
+                listenable: Listenable.merge([_costo, _anticipo]),
+                builder: (context, _) {
+                  final costo = _leerNumero(_costo.text);
+                  final anticipo = _leerNumero(_anticipo.text);
+                  return _ResumenCobro(
+                    costo: costo,
+                    anticipo: anticipo,
+                    saldo: costo - anticipo,
+                  );
                 },
               ),
               const SizedBox(height: 16),
@@ -451,6 +553,111 @@ class _SelectorFecha extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Resumen del cobro que se recalcula mientras se escribe el formulario.
+///
+/// Muestra el costo estimado, el anticipo y el saldo pendiente que el cliente
+/// tendrá que pagar al retirar el vehículo.
+class _ResumenCobro extends StatelessWidget {
+  const _ResumenCobro({
+    required this.costo,
+    required this.anticipo,
+    required this.saldo,
+  });
+
+  final double costo;
+  final double anticipo;
+  final double saldo;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+    // Un saldo negativo significa que el anticipo superó el costo: el
+    // cliente habría abonado de más.
+    final negativo = saldo < 0;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: tema.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          _FilaResumen(etiqueta: 'Costo estimado', valor: costo),
+          const SizedBox(height: 6),
+          _FilaResumen(etiqueta: 'Anticipo / abono', valor: anticipo),
+          const Divider(height: 18),
+          _FilaResumen(
+            etiqueta: 'Saldo pendiente',
+            valor: saldo,
+            destacado: true,
+            color: negativo ? tema.colorScheme.error : tema.colorScheme.primary,
+          ),
+          if (negativo) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'El anticipo supera el costo estimado',
+                style: tema.textTheme.bodySmall?.copyWith(
+                  color: tema.colorScheme.error,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Una fila del resumen de cobro: etiqueta a la izquierda, valor a la derecha.
+class _FilaResumen extends StatelessWidget {
+  const _FilaResumen({
+    required this.etiqueta,
+    required this.valor,
+    this.destacado = false,
+    this.color,
+  });
+
+  final String etiqueta;
+  final double valor;
+  final bool destacado;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tema = Theme.of(context);
+
+    final estiloEtiqueta = destacado
+        ? tema.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: color,
+          )
+        : tema.textTheme.bodyMedium?.copyWith(
+            color: tema.colorScheme.onSurfaceVariant,
+          );
+
+    return Row(
+      children: [
+        Expanded(child: Text(etiqueta, style: estiloEtiqueta)),
+        const SizedBox(width: 12),
+        Text(
+          formatearDinero(valor),
+          style: destacado
+              ? tema.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                )
+              : tema.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+        ),
+      ],
     );
   }
 }

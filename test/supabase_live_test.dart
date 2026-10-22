@@ -157,6 +157,8 @@ void main() {
           fechaDeIngreso: DateTime(2026, 3, 14),
           estado: EstadoOrden.enProceso,
           costo: 450000.567,
+          anticipo: 100000,
+          kilometraje: 45000,
           fechaDeEntrega: DateTime(2026, 3, 20),
           descripcionDelCaso: 'Cambio de frenos $marca',
         ),
@@ -172,6 +174,15 @@ void main() {
       );
       expect(orden.fechaDeIngreso, DateTime(2026, 3, 14));
       expect(orden.fechaDeEntrega, DateTime(2026, 3, 20));
+
+      // El kilometraje y el anticipo solo llegan a la base de datos si ya se
+      // aplicó el bloque 4 del esquema. Mientras no se aplique, el servicio
+      // los omite y la orden se guarda igual.
+      if (ordenes.hayColumnasNuevas) {
+        expect(orden.anticipo, closeTo(100000, 0.001));
+        expect(orden.kilometraje, 45000);
+        expect(orden.saldoPendiente, closeTo(350000.567, 0.001));
+      }
 
       final idOrden = orden.id!;
 
@@ -208,6 +219,11 @@ void main() {
         reason: 'El join anidado "vehiculos->Cliente" debe venir embebido',
       );
       expect(ordenLeida.vehiculo!.cliente!.id, idCliente);
+
+      if (ordenes.hayColumnasNuevas) {
+        expect(ordenLeida.anticipo, closeTo(100000, 0.001));
+        expect(ordenLeida.kilometraje, 45000);
+      }
 
       // Filtros por clave foránea.
       final porCliente = await vehiculos.obtenerVehiculosPorCliente(idCliente);

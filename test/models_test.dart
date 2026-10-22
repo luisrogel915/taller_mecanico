@@ -277,5 +277,112 @@ void main() {
         reason: 'Guardar una orden sin fecha no debe inventar la fecha de hoy',
       );
     });
+
+    test('fromMap lee kilometraje y anticipo', () {
+      final orden = OrdenDeTrabajo.fromMap({
+        'id': 9,
+        'vehiculo_id': 3,
+        'fecha_de_ingreso': '2026-03-14',
+        'estado': 'en_proceso',
+        'costo': 450000.0,
+        'anticipo': 100000.0,
+        'kilometraje': 45000,
+      });
+
+      expect(orden.kilometraje, 45000);
+      expect(orden.anticipo, 100000.0);
+      expect(orden.saldoPendiente, 350000.0);
+    });
+
+    test('fromMap sin las columnas nuevas usa anticipo 0 y sin kilometraje', () {
+      final orden = OrdenDeTrabajo.fromMap({
+        'id': 10,
+        'vehiculo_id': 3,
+        'fecha_de_ingreso': '2026-03-14',
+        'estado': 'pendiente',
+        'costo': 250000.0,
+      });
+
+      expect(orden.anticipo, 0);
+      expect(orden.kilometraje, isNull);
+      expect(
+        orden.saldoPendiente,
+        250000.0,
+        reason: 'Sin anticipo, el saldo pendiente es el costo completo',
+      );
+    });
+
+    test('toMap envía kilometraje y anticipo', () {
+      final orden = OrdenDeTrabajo(
+        vehiculoId: 3,
+        fechaDeIngreso: DateTime(2026, 3, 14),
+        estado: EstadoOrden.pendiente,
+        costo: 450000,
+        anticipo: 100000,
+        kilometraje: 45000,
+      );
+
+      final mapa = orden.toMap();
+
+      expect(mapa['anticipo'], 100000.0);
+      expect(mapa['kilometraje'], 45000);
+    });
+
+    test('toMap no envía saldo_pendiente porque es columna generada', () {
+      final orden = OrdenDeTrabajo(
+        vehiculoId: 3,
+        fechaDeIngreso: DateTime(2026, 3, 14),
+        estado: EstadoOrden.pendiente,
+        costo: 450000,
+        anticipo: 100000,
+      );
+
+      expect(
+        orden.toMap().containsKey('saldo_pendiente'),
+        isFalse,
+        reason: 'PostgreSQL rechaza las escrituras en columnas generadas',
+      );
+    });
+
+    test('saldoPendiente es el costo menos el anticipo', () {
+      final orden = OrdenDeTrabajo(
+        vehiculoId: 3,
+        fechaDeIngreso: DateTime(2026, 3, 14),
+        estado: EstadoOrden.pendiente,
+        costo: 450000,
+        anticipo: 100000,
+      );
+
+      expect(orden.saldoPendiente, 350000.0);
+    });
+
+    test('saldoPendiente queda en negativo si el anticipo supera el costo', () {
+      final orden = OrdenDeTrabajo(
+        vehiculoId: 3,
+        fechaDeIngreso: DateTime(2026, 3, 14),
+        estado: EstadoOrden.pendiente,
+        costo: 1000,
+        anticipo: 1500,
+      );
+
+      expect(orden.saldoPendiente, -500.0);
+    });
+
+    test('copyWith conserva y reemplaza kilometraje y anticipo', () {
+      final orden = OrdenDeTrabajo(
+        vehiculoId: 3,
+        fechaDeIngreso: DateTime(2026, 3, 14),
+        estado: EstadoOrden.pendiente,
+        costo: 450000,
+        anticipo: 100000,
+        kilometraje: 45000,
+      );
+
+      final copia = orden.copyWith(anticipo: 150000);
+
+      expect(copia.anticipo, 150000.0);
+      expect(copia.kilometraje, 45000);
+      expect(copia.saldoPendiente, 300000.0);
+    });
   });
 }

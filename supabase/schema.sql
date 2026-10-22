@@ -3,7 +3,7 @@
 -- ============================================================================
 --
 --  Ejecuta este script en el SQL Editor de Supabase (Dashboard > SQL Editor).
---  Está dividido en cuatro bloques:
+--  Está dividido en cinco bloques:
 --
 --    1. DIAGNÓSTICO   → solo lee. Sirve para ver cómo están las tablas y las
 --                        políticas actuales. Es seguro ejecutarlo siempre.
@@ -12,7 +12,9 @@
 --                        de esas 3 tablas.
 --    3. FOTOS         → columna `foto_url`, bucket `fotos-vehiculos` y sus
 --                        políticas de Storage.
---    4. NOTAS         → recomendaciones y alternativas.
+--    4. COBRO         → columnas `kilometraje`, `anticipo` y `saldo_pendiente`
+--                        de la orden de trabajo.
+--    5. NOTAS         → recomendaciones y alternativas.
 --
 --  IMPORTANTE SOBRE SEGURIDAD
 --  El bloque 2 deja a cualquier persona que tenga la URL + la clave `anon`
@@ -259,7 +261,53 @@ order by policyname;
 
 
 -- ============================================================================
---  4. NOTAS
+--  4. COBRO DE LA ORDEN (kilometraje + anticipo + saldo pendiente)
+-- ============================================================================
+--
+--  Añade a la orden de trabajo los datos de control operativo y financiero:
+--
+--    * kilometraje       → con el que ingresa el vehículo al taller.
+--    * anticipo          → monto que el cliente deja abonado por adelantado.
+--    * saldo_pendiente   → lo que falta por pagar (costo - anticipo).
+--
+--  Es idempotente: se puede ejecutar varias veces sin romper nada.
+--
+--  `saldo_pendiente` es una COLUMNA GENERADA: PostgreSQL la calcula siempre
+--  a partir de `costo` y `anticipo`, así que nunca puede quedar desfasada.
+--  La app nunca escribe en esa columna (PostgreSQL rechaza las escrituras en
+--  las columnas generadas); solo la lee.
+--
+--  Hasta que ejecutes este bloque, la app sigue funcionando: al guardar una
+--  orden avisa de que el kilometraje y el anticipo no se pudieron guardar.
+
+alter table public.orden_de_trabajo
+    add column if not exists kilometraje integer;
+
+alter table public.orden_de_trabajo
+    add column if not exists anticipo numeric not null default 0;
+
+alter table public.orden_de_trabajo
+    add column if not exists saldo_pendiente numeric
+    generated always as (coalesce(costo, 0) - coalesce(anticipo, 0)) stored;
+
+comment on column public.orden_de_trabajo.kilometraje is
+    'Kilometraje con el que ingresa el vehículo al taller';
+comment on column public.orden_de_trabajo.anticipo is
+    'Monto que el cliente deja abonado / adelantado';
+comment on column public.orden_de_trabajo.saldo_pendiente is
+    'Costo total menos el anticipo: lo que falta por pagar';
+
+-- Verificación: deben aparecer las tres columnas nuevas.
+select column_name, data_type, is_nullable, column_default
+from information_schema.columns
+where table_schema = 'public'
+  and table_name = 'orden_de_trabajo'
+  and column_name in ('kilometraje', 'anticipo', 'saldo_pendiente')
+order by column_name;
+
+
+-- ============================================================================
+--  5. NOTAS
 -- ============================================================================
 --
 --  * Si la tabla "Cliente" no acepta el `id` manual, la política no es el
