@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../core/busqueda.dart';
 import '../../core/lista_controller.dart';
 import '../../models/vehiculo.dart';
+import '../../services/auth_service.dart';
 import '../../services/cliente_service.dart';
 import '../../services/vehiculo_service.dart';
 import '../../widgets/app_snack.dart';
 import '../../widgets/async_view.dart';
+import '../../widgets/boton_cerrar_sesion.dart';
 import '../../widgets/buscador.dart';
 import '../../widgets/confirm_dialog.dart';
 import 'vehiculo_form_screen.dart';
@@ -17,6 +19,7 @@ class VehiculosListScreen extends StatefulWidget {
     super.key,
     this.servicio,
     this.clienteService,
+    this.autenticacion,
   });
 
   /// Servicio de datos. Se crea uno por defecto si no se inyecta.
@@ -24,6 +27,11 @@ class VehiculosListScreen extends StatefulWidget {
 
   /// Servicio de clientes, usado por el formulario para el de propietario.
   final ClienteService? clienteService;
+
+  /// Autenticación del botón de cerrar sesión.
+  ///
+  /// Si es `null` se crea una real contra Supabase.
+  final AuthService? autenticacion;
 
   @override
   State<VehiculosListScreen> createState() => VehiculosListScreenState();
@@ -37,6 +45,8 @@ class VehiculosListScreenState extends State<VehiculosListScreen> {
   late final VehiculoService _servicio = widget.servicio ?? VehiculoService();
   late final ClienteService _clienteService =
       widget.clienteService ?? ClienteService();
+  late final AuthService _autenticacion =
+      widget.autenticacion ?? SupabaseAuthService();
 
   /// Datos de la lista. Se conservan en memoria para poder refrescarlos sin
   /// volver a montar la lista entera.
@@ -157,6 +167,7 @@ class VehiculosListScreenState extends State<VehiculosListScreen> {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Actualizar',
           ),
+          BotonCerrarSesion(autenticacion: _autenticacion),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

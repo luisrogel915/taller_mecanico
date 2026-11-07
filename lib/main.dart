@@ -3,7 +3,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/theme.dart';
-import 'screens/home_screen.dart';
+import 'widgets/sesion_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,7 +53,10 @@ class TallerMecanicoApp extends StatelessWidget {
       title: 'Taller Mecánico',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.claro,
-      home: const HomeScreen(),
+      // `SesionGate` muestra el login si no hay sesión y el taller si la hay.
+      // Supabase restaura la sesión guardada al arrancar, así que el usuario
+      // no tiene que volver a entrar cada vez.
+      home: const SesionGate(),
     );
   }
 }
