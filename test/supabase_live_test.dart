@@ -250,6 +250,9 @@ void main() {
       );
       expect(vehiculoLeido.cliente!.id, idCliente);
       expect(vehiculoLeido.cliente!.nombre, 'Ana');
+      expect(vehiculoLeido.cliente!.telefono, '3001234567');
+      expect(vehiculoLeido.cliente!.correo, 'ana.$marca@correo.com');
+      expect(vehiculoLeido.cliente!.direccion, 'Calle 1 #2-3');
 
       final ordenesLeidas = await ordenes.obtenerOrdenes();
       final ordenLeida = ordenesLeidas.firstWhere((o) => o.id == idOrden);
@@ -273,6 +276,15 @@ void main() {
         ordenLeida.vehiculo!.cliente!.nit,
         ordenes.clienteSinNit ? 'C/F' : '9001234567',
       );
+
+      // El join de la orden también trae el contacto del cliente: el recibo
+      // lo imprime cuando la casilla está marcada.
+      expect(ordenLeida.vehiculo!.cliente!.telefono, '3001234567');
+      expect(
+        ordenLeida.vehiculo!.cliente!.correo,
+        'ana.$marca@correo.com',
+      );
+      expect(ordenLeida.vehiculo!.cliente!.direccion, 'Calle 1 #2-3');
 
       if (ordenes.hayColumnasNuevas) {
         expect(ordenLeida.anticipo, closeTo(100000, 0.001));

@@ -27,15 +27,21 @@ class OrdenDeTrabajoService {
 
   /// Columnas usadas para traer el vehículo y su cliente junto a la orden.
   ///
-  /// El NIT del cliente se incluye solo si la base de datos tiene esa
-  /// columna: si no, la consulta se repite con [_selectSinNit].
-  static const String _selectConVehiculo =
-      '*,vehiculos(*,Cliente(id,nombre,apellido,nit))';
+  /// Incluye el teléfono, el correo y la dirección porque el recibo en PDF los
+  /// imprime. El NIT se incluye solo si la base de datos tiene esa columna: si
+  /// no, la consulta se repite con [selectSinNit].
+  ///
+  /// Se expone para las pruebas, que comprueban que el join no vuelva a
+  /// perder columnas.
+  static const String selectConVehiculo =
+      '*,vehiculos(*,Cliente(id,nombre,apellido,telefono,correo,direccion,nit))';
 
   /// Select de respaldo para cuando `Cliente` todavía no tiene la columna
   /// `nit`.
-  static const String _selectSinNit =
-      '*,vehiculos(*,Cliente(id,nombre,apellido))';
+  ///
+  /// El fallback solo elimina el NIT: conserva los datos de contacto.
+  static const String selectSinNit =
+      '*,vehiculos(*,Cliente(id,nombre,apellido,telefono,correo,direccion))';
 
   /// Columnas que solo existen después de aplicar el bloque 4 del esquema.
   static const List<String> _columnasNuevas = ['kilometraje', 'anticipo'];
@@ -117,16 +123,16 @@ class OrdenDeTrabajoService {
     Future<List<Map<String, dynamic>>> Function(String select) consulta,
   ) async {
     if (clienteSinNit) {
-      return consulta(_selectSinNit);
+      return consulta(selectSinNit);
     }
 
     try {
-      return await consulta(_selectConVehiculo);
+      return await consulta(selectConVehiculo);
     } on PostgrestException catch (e) {
       if (!esColumnaNitDesconocida(e)) rethrow;
 
       clienteSinNit = true;
-      return consulta(_selectSinNit);
+      return consulta(selectSinNit);
     }
   }
 

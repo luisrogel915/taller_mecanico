@@ -24,12 +24,22 @@ class ReciboService {
   ///
   /// Si la foto del vehículo no se puede descargar, el recibo se genera
   /// igualmente sin ella: la foto es un extra, no un requisito.
+  ///
+  /// Con [incluirContactoCliente] en `false` el recibo omite el teléfono, el
+  /// correo y la dirección del cliente. Cuando está en `true`, los datos de
+  /// contacto que falten tampoco se imprimen.
   Future<Uint8List> generarRecibo(
     OrdenDeTrabajo orden, {
     required TallerConfig datos,
+    bool incluirContactoCliente = true,
   }) async {
     final foto = await _descargarFoto(orden.vehiculo?.fotoUrl);
-    return _construir(orden, foto: foto, datos: datos);
+    return _construir(
+      orden,
+      foto: foto,
+      datos: datos,
+      incluirContactoCliente: incluirContactoCliente,
+    );
   }
 
   /// Nombre sugerido del archivo al guardar o imprimir el recibo.
@@ -55,6 +65,7 @@ class ReciboService {
     OrdenDeTrabajo orden, {
     Uint8List? foto,
     required TallerConfig datos,
+    required bool incluirContactoCliente,
   }) async {
     final documento = pw.Document(
       title: 'Recibo de orden de trabajo',
@@ -63,6 +74,16 @@ class ReciboService {
 
     final vehiculo = orden.vehiculo;
     final cliente = vehiculo?.cliente;
+
+    final filasCliente = <List<String>>[
+      ['Nombre completo', _noVacio(cliente?.nombreCompleto)],
+      ['NIT / C/F', _noVacio(cliente?.nit)],
+    ];
+    if (incluirContactoCliente) {
+      _agregarSiHay(filasCliente, 'Teléfono', cliente?.telefono);
+      _agregarSiHay(filasCliente, 'Correo electrónico', cliente?.correo);
+      _agregarSiHay(filasCliente, 'Dirección', cliente?.direccion);
+    }
 
     documento.addPage(
       pw.MultiPage(
@@ -84,13 +105,7 @@ class ReciboService {
             ['Estado', orden.estado.etiqueta],
             ['Kilometraje de ingreso', _kilometraje(orden.kilometraje)],
           ]),
-          _bloque('Datos del cliente', [
-            ['Nombre completo', cliente?.nombreCompleto ?? 'No disponible'],
-            ['NIT / C/F', cliente?.nit ?? 'No disponible'],
-            ['Teléfono', _noVacio(cliente?.telefono)],
-            ['Correo electrónico', _noVacio(cliente?.correo)],
-            ['Dirección', _noVacio(cliente?.direccion)],
-          ]),
+          _bloque('Datos del cliente', filasCliente),
           _bloque('Vehículo', [
             ['Marca y modelo', _vehiculo(vehiculo?.marca, vehiculo?.modelo)],
             ['Placa', _noVacio(vehiculo?.placa)],
@@ -388,6 +403,19 @@ class ReciboService {
   static String _noVacio(String? valor) {
     final texto = (valor ?? '').trim();
     return texto.isEmpty ? 'No disponible' : texto;
+  }
+
+  /// Agrega una fila solo si el valor tiene contenido.
+  ///
+  /// Los datos de contacto del cliente son opcionales: si faltan, no se
+  /// imprime la etiqueta ni una línea vacía.
+  static void _agregarSiHay(
+    List<List<String>> filas,
+    String etiqueta,
+    String? valor,
+  ) {
+    final texto = (valor ?? '').trim();
+    if (texto.isNotEmpty) filas.add([etiqueta, texto]);
   }
 
   /// Une marca y modelo del vehículo.

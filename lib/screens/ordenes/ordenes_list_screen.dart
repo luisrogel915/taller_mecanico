@@ -212,6 +212,7 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
       final bytes = await _reciboService.generarRecibo(
         orden,
         datos: resultado.config,
+        incluirContactoCliente: resultado.incluirContactoCliente,
       );
       if (!mounted) return;
       await _impresor.mostrar(

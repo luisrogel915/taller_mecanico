@@ -26,14 +26,19 @@ class VehiculoService {
   bool get _haySesion => _db.auth.currentSession != null;
 
   /// Columnas usadas para traer el cliente propietario junto al vehículo.
-  static const String _selectConCliente = '*,Cliente(id,nombre,apellido,telefono)';
+  ///
+  /// Incluye los datos de contacto para que estén disponibles allí donde se
+  /// muestre el cliente. Se expone para las pruebas, que comprueban que el
+  /// join no vuelva a perder columnas.
+  static const String selectConCliente =
+      '*,Cliente(id,nombre,apellido,telefono,correo,direccion)';
 
   /// Obtiene todos los vehículos, incluyendo el cliente propietario.
   Future<List<Vehiculo>> obtenerVehiculos() async {
     return _ejecutar('obtener los vehículos', () async {
       final respuesta = await _db
           .from('vehiculos')
-          .select(_selectConCliente)
+          .select(selectConCliente)
           .order('id', ascending: false);
       return respuesta.map(Vehiculo.fromMap).toList();
     });
@@ -44,7 +49,7 @@ class VehiculoService {
     return _ejecutar('obtener los vehículos del cliente', () async {
       final respuesta = await _db
           .from('vehiculos')
-          .select(_selectConCliente)
+          .select(selectConCliente)
           .eq('cliente_id', clienteId)
           .order('id', ascending: false);
       return respuesta.map(Vehiculo.fromMap).toList();
@@ -56,7 +61,7 @@ class VehiculoService {
     return _ejecutar('obtener el vehículo', () async {
       final respuesta = await _db
           .from('vehiculos')
-          .select(_selectConCliente)
+          .select(selectConCliente)
           .eq('id', id)
           .maybeSingle();
       if (respuesta == null) return null;

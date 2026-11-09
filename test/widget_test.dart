@@ -674,6 +674,104 @@ void main() {
       expect(impresor.nombre, 'recibo-orden-7.pdf');
     });
 
+    testWidgets('la casilla de contacto viene marcada e incluye los datos',
+        (tester) async {
+      final impresor = _FakeImpresor();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+                telefono: '3001234567',
+                correo: 'ana@correo.com',
+                direccion: 'Calle 1 #2-3',
+              ),
+            ]),
+            impresor: impresor,
+            tallerService: TallerServiceEnMemoria(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      final casilla = tester.widget<Checkbox>(
+        find.byKey(const Key('datos-taller-contacto-cliente')),
+      );
+      expect(casilla.value, isTrue, reason: 'La casilla viene marcada');
+
+      await tester.enterText(
+        find.byKey(const Key('datos-taller-nombre')),
+        'Taller Uno',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
+      await tester.pumpAndSettle();
+
+      final texto = _textoDelPdf(impresor.bytes!);
+      expect(texto, contains('3001234567'));
+      expect(texto, contains('ana@correo.com'));
+      expect(texto, contains('Calle'));
+      expect(texto, contains('#2-3'));
+    });
+
+    testWidgets('desmarcar la casilla de contacto la quita del recibo',
+        (tester) async {
+      final impresor = _FakeImpresor();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: OrdenesListScreen(
+            servicio: _FakeOrdenService(ordenes: [
+              _orden(
+                id: 7,
+                estado: EstadoOrden.pendiente,
+                marca: 'Toyota',
+                modelo: 'Corolla',
+                telefono: '3001234567',
+                correo: 'ana@correo.com',
+                direccion: 'Calle 1 #2-3',
+              ),
+            ]),
+            impresor: impresor,
+            tallerService: TallerServiceEnMemoria(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(PopupMenuButton<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Generar recibo'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('datos-taller-nombre')),
+        'Taller Uno',
+      );
+      await tester.tap(find.byKey(const Key('datos-taller-contacto-cliente')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
+      await tester.pumpAndSettle();
+
+      final texto = _textoDelPdf(impresor.bytes!);
+      expect(texto, isNot(contains('3001234567')));
+      expect(texto, isNot(contains('ana@correo.com')));
+      expect(texto, isNot(contains('Calle')));
+      expect(texto, isNot(contains('#2-3')));
+      expect(texto, contains('Ana'), reason: 'El nombre siempre aparece');
+      expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
+      expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
+    });
+
     testWidgets('el diálogo precarga los datos del taller guardados',
         (tester) async {
       await tester.pumpWidget(
@@ -822,6 +920,10 @@ void main() {
         find.byKey(const Key('datos-taller-nombre')),
         'Taller Uno',
       );
+      await tester.ensureVisible(
+        find.byKey(const Key('datos-taller-recordar')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('datos-taller-recordar')));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
@@ -984,6 +1086,88 @@ void main() {
         greaterThanOrEqualTo(2),
         reason: 'El NIT del cliente debería aparecer como "C/F"',
       );
+    });
+
+    test('el recibo muestra teléfono, correo y dirección del cliente',
+        () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+          telefono: '3001234567',
+          correo: 'ana@correo.com',
+          direccion: 'Calle 1 #2-3',
+        ),
+        datos: const TallerConfig(nombre: 'Taller Uno'),
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, contains('3001234567'), reason: 'Falta el teléfono');
+      expect(texto, contains('ana@correo.com'), reason: 'Falta el correo');
+      expect(texto, contains('Calle'), reason: 'Falta la dirección');
+      expect(texto, contains('#2-3'), reason: 'Falta la dirección');
+      expect(texto, contains('Ana'), reason: 'Falta el nombre del cliente');
+      expect(texto, contains('Ruiz'), reason: 'Falta el apellido del cliente');
+    });
+
+    test('sin la casilla de contacto no imprime el contacto del cliente',
+        () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+          telefono: '3001234567',
+          correo: 'ana@correo.com',
+          direccion: 'Calle 1 #2-3',
+        ),
+        datos: const TallerConfig(nombre: 'Taller Uno'),
+        incluirContactoCliente: false,
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, isNot(contains('3001234567')));
+      expect(texto, isNot(contains('ana@correo.com')));
+      expect(texto, isNot(contains('Calle')));
+      expect(texto, isNot(contains('#2-3')));
+      expect(texto, contains('Ana'), reason: 'El nombre siempre aparece');
+      expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
+      expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
+    });
+
+    test('sin datos de contacto no imprime etiquetas vacías', () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 3,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+          telefono: '',
+          correo: null,
+          direccion: null,
+        ),
+        datos: const TallerConfig(nombre: 'Taller Uno'),
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, isNot(contains('Teléfono')));
+      expect(texto, isNot(contains('Correo')));
+      expect(texto, isNot(contains('Dirección')));
+      expect(texto, contains('Ana'), reason: 'El nombre siempre aparece');
+      expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
+      expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
     });
   });
 
@@ -1561,6 +1745,9 @@ OrdenDeTrabajo _orden({
   double anticipo = 0,
   int? kilometraje,
   String nit = Cliente.nitPorDefecto,
+  String telefono = '3001234567',
+  String? correo,
+  String? direccion,
 }) {
   return OrdenDeTrabajo(
     id: id,
@@ -1570,7 +1757,14 @@ OrdenDeTrabajo _orden({
     costo: 450000,
     anticipo: anticipo,
     kilometraje: kilometraje,
-    vehiculo: _vehiculo(marca: marca, modelo: modelo, nit: nit),
+    vehiculo: _vehiculo(
+      marca: marca,
+      modelo: modelo,
+      nit: nit,
+      telefono: telefono,
+      correo: correo,
+      direccion: direccion,
+    ),
   );
 }
 
@@ -1579,6 +1773,9 @@ Vehiculo _vehiculo({
   String modelo = 'Corolla',
   String placa = 'ABC123',
   String nit = Cliente.nitPorDefecto,
+  String telefono = '3001234567',
+  String? correo,
+  String? direccion,
 }) {
   return Vehiculo(
     id: 3,
@@ -1591,7 +1788,9 @@ Vehiculo _vehiculo({
       id: 9,
       nombre: 'Ana',
       apellido: 'Ruiz',
-      telefono: '3001234567',
+      telefono: telefono,
+      correo: correo,
+      direccion: direccion,
       nit: nit,
     ),
   );

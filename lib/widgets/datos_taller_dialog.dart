@@ -8,6 +8,7 @@ class DatosTallerResultado {
   const DatosTallerResultado({
     required this.config,
     required this.recordar,
+    required this.incluirContactoCliente,
   });
 
   /// Datos que se usaron en el recibo.
@@ -16,6 +17,13 @@ class DatosTallerResultado {
   /// `true` si el usuario pidió que los datos se guarden para el próximo
   /// recibo.
   final bool recordar;
+
+  /// `true` si el recibo debe incluir el teléfono, el correo y la dirección
+  /// del cliente.
+  ///
+  /// No se guarda entre recibos: la casilla vuelve marcada cada vez para no
+  /// omitir el contacto por error.
+  final bool incluirContactoCliente;
 }
 
 /// Pide los datos del taller y devuelve los confirmados.
@@ -88,6 +96,11 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
   /// Si los datos se guardan para el próximo recibo.
   bool _recordar = true;
 
+  /// Si el recibo incluye el contacto del cliente.
+  ///
+  /// Es una decisión de cada recibo, no una preferencia guardada.
+  bool _incluirContactoCliente = true;
+
   @override
   void dispose() {
     _nombre.dispose();
@@ -111,7 +124,11 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
     );
 
     await widget.onConfirmar(
-      DatosTallerResultado(config: config, recordar: _recordar),
+      DatosTallerResultado(
+        config: config,
+        recordar: _recordar,
+        incluirContactoCliente: _incluirContactoCliente,
+      ),
     );
   }
 
@@ -182,6 +199,24 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
                   labelText: 'Correo (opcional)',
                   border: OutlineInputBorder(),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Checkbox(
+                    key: const Key('datos-taller-contacto-cliente'),
+                    value: _incluirContactoCliente,
+                    onChanged: (valor) =>
+                        setState(() => _incluirContactoCliente = valor ?? true),
+                  ),
+                  const SizedBox(width: 4),
+                  const Expanded(
+                    child: Text(
+                      'Incluir datos de contacto del cliente '
+                      '(teléfono, correo, dirección)',
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 8),
               Row(
