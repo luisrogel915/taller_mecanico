@@ -84,9 +84,15 @@ en el `MaterialApp` de error.
 - La casilla **Recordar estos datos** (marcada por defecto) guarda lo escrito
   con `shared_preferences` para no repetirlo en cada recibo. Si se desmarca, el
   recibo sale con lo escrito pero lo que había guardado antes se conserva.
+- La casilla **Incluir datos de contacto del cliente** (marcada por defecto)
+  añade el teléfono, el correo y la dirección del cliente al recibo. Si se
+  desmarca, solo se imprimen el nombre y el NIT / C/F. La casilla no se guarda:
+  vuelve marcada en cada recibo.
+- Los datos de contacto que el cliente no tenga no se imprimen: no aparecen
+  etiquetas vacías ni "No disponible" en esas filas.
 - Vista previa + diálogo de impresión o guardado como PDF.
-- Incluye los datos del taller, el cliente, el vehículo, el estado, el coste y
-  la foto del vehículo.
+- Incluye los datos del taller, el nombre y el NIT / C/F del cliente, el
+  vehículo, el estado, el coste y la foto del vehículo.
 
 > No hay datos del taller escritos en el código: se preguntan cada vez que se
 > genera un recibo. `TallerConfig` (`lib/models/taller_config.dart`) es solo el
@@ -177,7 +183,9 @@ El cliente lleva su NIT (número de identificación tributaria):
   (`lib/screens/clientes/cliente_form_screen.dart`) y es **opcional**: si se
   deja vacío se guarda `C/F`.
 - El recibo en PDF incluye un bloque **Datos del cliente** con el nombre
-  completo, el NIT / C/F, el teléfono, el correo electrónico y la dirección.
+  completo y el NIT / C/F. El teléfono, el correo y la dirección se añaden solo
+  si el cliente los tiene y la casilla **Incluir datos de contacto del cliente**
+  está marcada (lo está por defecto).
 - La tarjeta del listado de clientes **no** muestra el NIT: solo aparece en el
   formulario de cliente y en el recibo.
 
@@ -315,7 +323,7 @@ demás datos, y los que declaran su NIT lo guardan tal cual.
 
 ```powershell
 flutter analyze   # sin errores
-flutter test      # 125 pruebas (6 live se omiten sin SUPABASE_LIVE=1)
+flutter test      # 133 pruebas (6 live se omiten sin SUPABASE_LIVE=1)
 ```
 
 - `test/models_test.dart` — mapeo de filas, formato de fechas, enum de estado,
@@ -335,8 +343,10 @@ flutter test      # 125 pruebas (6 live se omiten sin SUPABASE_LIVE=1)
 - `test/services_test.dart` — códigos de error de PostgREST que activan los
   reintentos sin las columnas nuevas (`PGRST204` al escribir y `42703` al leer
   con join), más los mensajes de error de los servicios: `42501` de RLS, clave
-  duplicada, error desconocido y Storage `401`/`403`/`404`. Si PostgREST cambia
-  esos códigos, estas pruebas lo avisan.
+  duplicada, error desconocido y Storage `401`/`403`/`404`. Comprueba además que
+  los `select` de órdenes y vehículos piden el teléfono, el correo y la
+  dirección del cliente, y que el respaldo sin NIT conserva esos datos. Si
+  PostgREST cambia esos códigos, estas pruebas lo avisan.
 - `test/widget_test.dart` — estados de `AsyncView`, `ListaController`,
   normalización de la búsqueda, validaciones de formulario, listados, filtro por
   estado, confirmación de borrado, generación del PDF y dictado por voz.
@@ -344,10 +354,14 @@ flutter test      # 125 pruebas (6 live se omiten sin SUPABASE_LIVE=1)
   recorren el flujo real: botón de la pantalla → formulario → guardar → el
   registro nuevo aparece en la lista sin tocar nada.
   El PDF se cubre con el diálogo de datos del taller: precarga de lo
-  guardado, cancelación, guardado de los datos y validación del nombre.
+  guardado, cancelación, guardado de los datos, validación del nombre y la
+  casilla de contacto del cliente (marcada por defecto; al desmarcarla el
+  recibo no imprime el contacto).
   El recibo también se comprueba **por dentro**: se descomprimen los flujos
   del PDF y se comprueba que aparecen el kilometraje, el costo, el anticipo, el
-  saldo pendiente y el NIT del cliente (con su etiqueta `NIT / C/F`).
+  saldo pendiente, el NIT del cliente (con su etiqueta `NIT / C/F`), el
+  teléfono, el correo y la dirección, y que los datos de contacto ausentes no
+  dejan etiquetas vacías.
 - `test/supabase_live_test.dart` — pruebas opcionales contra la base de datos
   real. Se omiten con un mensaje claro salvo que se definan `SUPABASE_LIVE=1`
   y las credenciales de un **usuario de prueba**:
@@ -368,9 +382,10 @@ flutter test      # 125 pruebas (6 live se omiten sin SUPABASE_LIVE=1)
 
   Incluye un **flujo completo end-to-end**: alta de cliente → alta de vehículo
   → alta de orden, lectura con los joins embebidos, filtros por clave foránea,
-  actualización de los tres registros y baja en orden inverso. Los datos de
-  prueba se borran al terminar (también si la prueba falla), así que no deja
-  basura en la base.
+  actualización de los tres registros y baja en orden inverso. La lectura
+  comprueba que el join anidado trae el teléfono, el correo y la dirección del
+  cliente, que es lo que usa el recibo. Los datos de prueba se borran al
+  terminar (también si la prueba falla), así que no deja basura en la base.
 
   Incluye además la prueba **Seguridad de la base de datos**, descrita más
   abajo.

@@ -73,6 +73,33 @@ void main() {
       );
       expect(OrdenDeTrabajoService.esColumnaNitDesconocida(error(null)), isFalse);
     });
+
+    test('el join pide teléfono, correo y dirección del cliente', () {
+      // Sin estas columnas el recibo en PDF muestra "No disponible": el
+      // formulario y el guardado no tienen la culpa.
+      for (final select in [
+        OrdenDeTrabajoService.selectConVehiculo,
+        OrdenDeTrabajoService.selectSinNit,
+      ]) {
+        expect(select, contains('telefono'));
+        expect(select, contains('correo'));
+        expect(select, contains('direccion'));
+      }
+    });
+
+    test('solo el select completo pide el NIT', () {
+      expect(OrdenDeTrabajoService.selectConVehiculo, contains('nit'));
+      expect(OrdenDeTrabajoService.selectSinNit, isNot(contains('nit')));
+    });
+  });
+
+  group('VehiculoService', () {
+    test('el join del vehículo pide el contacto del cliente', () {
+      final select = VehiculoService.selectConCliente;
+      expect(select, contains('telefono'));
+      expect(select, contains('correo'));
+      expect(select, contains('direccion'));
+    });
   });
 
   group('Mensajes de error de los servicios', () {
