@@ -131,7 +131,7 @@ class VehiculoService {
     } on PostgrestException catch (e) {
       avisarSiLaSesionNoSirve(e, haySesion: _haySesion);
       throw AppException(
-        _mensajeDeError(e, accion),
+        mensajeDeError(e, accion),
         codigo: e.code,
         detalle: e.message,
       );
@@ -149,7 +149,7 @@ class VehiculoService {
   }
 
   /// Traduce un error de PostgREST a un mensaje comprensible.
-  static String _mensajeDeError(PostgrestException e, String accion) {
+  static String mensajeDeError(PostgrestException e, String accion) {
     switch (e.code) {
       case '42501':
         return mensajeSinPermiso;

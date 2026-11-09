@@ -51,7 +51,7 @@ class AlmacenamientoService {
     } on StorageException catch (e) {
       avisarSiLaSesionNoSirve(e, haySesion: _haySesion);
       throw AppException(
-        _mensajeDeError(e),
+        mensajeDeError(e),
         codigo: e.statusCode,
         detalle: e.message,
       );
@@ -97,7 +97,7 @@ class AlmacenamientoService {
   }
 
   /// Traduce un error de Storage a un mensaje en español.
-  static String _mensajeDeError(StorageException e) {
+  static String mensajeDeError(StorageException e) {
     final codigo = e.statusCode;
     if (codigo == '404') {
       return 'No se encontró el bucket "$bucket". Créalo en Supabase con el '

@@ -315,15 +315,28 @@ demás datos, y los que declaran su NIT lo guardan tal cual.
 
 ```powershell
 flutter analyze   # sin errores
-flutter test      # 95 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
+flutter test      # 125 pruebas (6 live se omiten sin SUPABASE_LIVE=1)
 ```
 
 - `test/models_test.dart` — mapeo de filas, formato de fechas, enum de estado,
   omisión del `id`, joins embebidos, kilometraje/anticipo, cálculo del saldo y
   el NIT del cliente (lectura, valor por defecto `C/F` y `copyWith`).
+- `test/sesion_test.dart` — regla de sesión: qué errores cierran la sesión
+  (`401`, `PGRST301`, refresh fallido), qué `42501` solo pide revisar las
+  políticas cuando hay sesión y cuáles no cierran nada (red, permisos con
+  sesión). Prueba también que `AvisoSesion` entrega cada aviso y que un fallo
+  de red no expulsa al usuario.
+- `test/auth_test.dart` — pantalla de login y `SesionGate`. Login: aviso
+  inicial de sesión expirada, campos vacíos, correo inválido, credenciales
+  correctas, error del servicio, error inesperado, indicador de carga y botón
+  de mostrar/ocultar contraseña. Portero: login sin sesión, app con sesión,
+  cambios del `Stream<bool>`, aviso que cierra la sesión con aviso de expiración
+  y aviso sin sesión que no cierra nada.
 - `test/services_test.dart` — códigos de error de PostgREST que activan los
-  reintentos sin las columnas nuevas: `PGRST204` al escribir y `42703` al leer
-  con join. Si PostgREST cambia esos códigos, estas pruebas lo avisan.
+  reintentos sin las columnas nuevas (`PGRST204` al escribir y `42703` al leer
+  con join), más los mensajes de error de los servicios: `42501` de RLS, clave
+  duplicada, error desconocido y Storage `401`/`403`/`404`. Si PostgREST cambia
+  esos códigos, estas pruebas lo avisan.
 - `test/widget_test.dart` — estados de `AsyncView`, `ListaController`,
   normalización de la búsqueda, validaciones de formulario, listados, filtro por
   estado, confirmación de borrado, generación del PDF y dictado por voz.
@@ -336,20 +349,31 @@ flutter test      # 95 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
   del PDF y se comprueba que aparecen el kilometraje, el costo, el anticipo, el
   saldo pendiente y el NIT del cliente (con su etiqueta `NIT / C/F`).
 - `test/supabase_live_test.dart` — pruebas opcionales contra la base de datos
-  real. Se omiten salvo que se defina `SUPABASE_LIVE=1`:
+  real. Se omiten con un mensaje claro salvo que se definan `SUPABASE_LIVE=1`
+  y las credenciales de un **usuario de prueba**:
 
   ```powershell
   $env:SUPABASE_LIVE = "1"
   $env:SUPABASE_URL = "https://<tu-proyecto>.supabase.co"
   $env:SUPABASE_ANON_KEY = "<anon key>"
+  $env:SUPABASE_TEST_EMAIL = "<correo del usuario de prueba>"
+  $env:SUPABASE_TEST_PASSWORD = "<contraseña del usuario de prueba>"
   flutter test test/supabase_live_test.dart
   ```
+
+  El usuario de prueba debe ser **distinto al del taller**: las pruebas crean,
+  modifican y borran datos, y con el bloque 7 cualquier cuenta autenticada ve
+  todos los registros. Si faltan las variables, el archivo se omite y el
+  mensaje dice cuál falta; no se ejecuta contra la base sin credenciales.
 
   Incluye un **flujo completo end-to-end**: alta de cliente → alta de vehículo
   → alta de orden, lectura con los joins embebidos, filtros por clave foránea,
   actualización de los tres registros y baja en orden inverso. Los datos de
   prueba se borran al terminar (también si la prueba falla), así que no deja
   basura en la base.
+
+  Incluye además la prueba **Seguridad de la base de datos**, descrita más
+  abajo.
 
 > **Nota para CI:** `.env` está en `.gitignore` (no se versiona), pero Flutter lo
 > empaqueta como asset. Si el archivo no existe, `flutter build` falla con
@@ -360,7 +384,72 @@ flutter test      # 95 pruebas (5 live se omiten sin SUPABASE_LIVE=1)
 
 ## Seguridad
 
-Este proyecto usa la clave pública (`anon`) y políticas RLS permisivas, lo que
-es razonable para una app interna de un único taller. Si vas a publicar la app,
-migra a Supabase Auth y cambia las políticas para que dependan de `auth.uid()`.
-Nunca incluyas la clave `service_role` en el código de la app.
+La app usa Supabase Auth con correo y contraseña. El **bloque 7** de
+`supabase/schema.sql` cambia las políticas RLS para que solo el rol
+`authenticated` pueda leer y escribir en `Cliente`, `vehiculos` y
+`orden_de_trabajo`, y para que Storage exija sesión en el bucket
+`fotos-vehiculos`. La app **no tiene registro público**: la cuenta se crea desde
+el panel de Supabase.
+
+Como el taller tiene un único dueño, las políticas no filtran por usuario:
+**cualquier cuenta autenticada ve todos los datos**. Por eso es imprescindible
+que nadie pueda crearse una cuenta, ni desde la app ni desde fuera.
+
+### Orden de despliegue
+
+Aplicar el bloque 7 antes de repartir la app deja sin servicio a la versión
+anterior (la que entra con `anon`). El orden seguro es:
+
+1. **Crea el usuario** en *Authentication > Users > Add user*, con
+   *Auto Confirm User* activado (o confirma el correo después). La app no puede
+   crear cuentas.
+2. **Desactiva el registro público** en *Authentication > Sign In / Providers*
+   ("Enable sign ups"). Sin esto, cualquiera podría crearse una cuenta y, tras
+   el bloque 7, ver todos los datos.
+3. **Apaga los inicios de sesión anónimos** ("Anonymous sign-ins") en la misma
+   pantalla de Authentication.
+4. **Reparte e instala la versión nueva** de la app (la que tiene login) en
+   todos los equipos. Esta versión funciona igual con las políticas antiguas,
+   así que se puede instalar antes del bloque 7 sin romper nada.
+5. **Aplica el bloque 7** de `supabase/schema.sql` en el SQL Editor y comprueba
+   con las consultas 7.4.1–7.4.3 que las políticas finales son las esperadas.
+
+Usa contraseñas de **al menos 8 caracteres**. La app solo comprueba que no estén
+vacías; el mínimo real se configura en *Authentication > Providers > Email*.
+
+### Reversión
+
+El bloque 7.5 deja tres niveles, de menos a más destructivo. Se ejecutan a mano
+en el SQL Editor:
+
+- **7.5.1 y 7.5.2** — vuelven a permitir `anon` en las tablas y en Storage, y
+  **conservan** las políticas `auth_*`. Sirve si hay que atender una versión
+  antigua de la app sin perder el trabajo del bloque 7.
+- **7.5.3** — vuelta completa al estado anterior: borra también las políticas
+  `auth_*` y deja solo las de `anon`.
+
+Después de revertir, la app con login sigue funcionando (las políticas `anon` no
+estorban), pero los datos vuelven a estar abiertos para cualquiera que tenga la
+clave pública. Vuelve a aplicar el bloque 7 cuando todos los equipos estén
+actualizados.
+
+### Prueba live de seguridad
+
+La prueba `Seguridad de la base de datos` comprueba el resultado del bloque 7:
+
+1. Inserta una fila de prueba en `Cliente` con la sesión del usuario de prueba.
+2. La lee con la clave `anon` **sin sesión** y exige que RLS devuelva una lista
+   vacía (no un error).
+3. Pide un alta en `/auth/v1/signup` y exige que la respuesta contenga
+   `signup_disabled`, que es lo que devuelve GoTrue cuando el registro público
+   está desactivado.
+4. Borra la fila al terminar, también si la prueba falla.
+
+Si el paso 3 falla con un `200`, el registro público sigue abierto: desactívalo
+antes de dar la app por desplegada.
+
+### Claves
+
+Nunca incluyas la clave `service_role` en la app, en `.env` ni en el
+repositorio: salta todas las políticas RLS. La app solo usa la clave pública
+(`anon`), que está pensada para distribuirse con el cliente.
