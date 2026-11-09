@@ -3,7 +3,7 @@
 -- ============================================================================
 --
 --  Ejecuta este script en el SQL Editor de Supabase (Dashboard > SQL Editor).
---  Está dividido en seis bloques:
+--  Está dividido en siete bloques:
 --
 --    1. DIAGNÓSTICO   → solo lee. Sirve para ver cómo están las tablas y las
 --                        políticas actuales. Es seguro ejecutarlo siempre.
@@ -16,14 +16,17 @@
 --                        de la orden de trabajo.
 --    5. NIT           → columna `nit` del cliente, con "C/F" por defecto.
 --    6. NOTAS         → recomendaciones y alternativas.
+--    7. AUTH          → cierra el acceso público: políticas solo para
+--                        usuarios con sesión iniciada (Supabase Auth).
 --
 --  IMPORTANTE SOBRE SEGURIDAD
 --  El bloque 2 deja a cualquier persona que tenga la URL + la clave `anon`
---  able de leer y escribir en estas tablas. Es aceptable para una app interna
+--  capaz de leer y escribir en estas tablas. Es aceptable para una app interna
 --  de un único taller, pero NO publiques la app con la clave anon en el
 --  bundle: cualquiera podría leer los datos de tus clientes.
---  Para producción, sustituye estas políticas por políticas que usen
---  `auth.uid()` y activa el login de Supabase Auth.
+--  Para producción, ejecuta el bloque 7: activa Supabase Auth y deja las
+--  políticas solo para el rol `authenticated`. La app ya trae pantalla de
+--  login.
 -- ============================================================================
 
 
@@ -349,15 +352,283 @@ where table_schema = 'public'
 --    porque Dart no admite la eñe en los identificadores. El mapa de la base
 --    de datos mantiene la clave real "año".
 --
---  * Para endurecer el acceso en el futuro:
---
---      alter table public."Cliente" enable row level security;
---      create policy "usuarios_autenticados_Cliente"
---          on public."Cliente" for all to authenticated
---          using (true) with check (true);
---      drop policy "anon_all_Cliente" on public."Cliente";
---
---    y activar el login de Supabase Auth en la app.
+--  * El endurecimiento del acceso ya no es una tarea pendiente: está en el
+--    bloque 7. Activa Supabase Auth (login en la app) y deja las políticas
+--    solo para el rol `authenticated`.
 --
 --  * No uses la clave `service_role` en la app: se salta las políticas RLS y
 --    sería equivalente a dejar la base de datos abierta.
+
+
+-- ============================================================================
+--  7. SUPABASE AUTH: acceso solo para usuarios con sesión
+-- ============================================================================
+--
+--  Cierra el acceso público de la app. A partir de este bloque:
+--
+--    * la clave `anon` ya NO puede leer ni escribir los datos del taller;
+--    * solo el rol `authenticated` (peticiones con un JWT de usuario con
+--      sesión iniciada) puede hacer SELECT, INSERT, UPDATE y DELETE;
+--    * en Storage, subir, reemplazar y borrar fotos exige sesión; la lectura
+--      pública del bucket se queda como está.
+--
+--  ORDEN DE DESPLIEGUE (importante):
+--    1. Crea el usuario del taller en Dashboard > Authentication > Users
+--       ("Add user" > Create new user, con "Auto Confirm User").
+--    2. En Authentication > Providers > Email, desactiva "Enable sign ups":
+--       la app no tiene registro y nadie debe poder crearse una cuenta.
+--    3. Publica la versión de la app con la pantalla de login.
+--    4. Ejecuta este bloque 7 en el SQL Editor.
+--
+--  No actives "Anonymous sign-ins" en Supabase Auth: esos usuarios también
+--  entran con el rol `authenticated` y podrían leer los datos.
+--
+--  Es idempotente: se puede ejecutar varias veces sin romper nada. Cada vez
+--  que se ejecuta borra las políticas de las 3 tablas y las vuelve a crear.
+--
+--  REVERSIÓN: al final del bloque (7.5), comentada a propósito.
+-- ============================================================================
+
+begin;
+-- 7.1 RLS activo en las tres tablas.
+--     `enable row level security` es idempotente: si ya estaba activo no
+--     cambia nada. Sin RLS las políticas no se aplican.
+alter table public."Cliente"         enable row level security;
+alter table public.vehiculos         enable row level security;
+alter table public.orden_de_trabajo  enable row level security;
+
+
+-- 7.2 Políticas de las tres tablas.
+--     Se borran TODAS las políticas actuales de estas tablas (las `anon_all_*`
+--     del bloque 2, las de este bloque si se vuelve a ejecutar y cualquier
+--     resto manual) y se crean cuatro por tabla, una por operación.
+--
+--     `to authenticated` limita la política al rol que usa Supabase cuando la
+--     petición lleva un JWT de usuario. `using (true)` / `with check (true)`
+--     significan "cualquier fila": el taller es de un solo dueño y el control
+--     es "estar dentro o no estar dentro", no "qué filas ve cada usuario".
+do $$
+declare
+    t text;
+    pol record;
+begin
+    for t in select unnest(array['Cliente', 'vehiculos', 'orden_de_trabajo']) loop
+        for pol in
+            select policyname
+            from pg_policies
+            where schemaname = 'public' and tablename = t
+        loop
+            execute format('drop policy if exists %I on public.%I', pol.policyname, t);
+        end loop;
+    end loop;
+end $$;
+
+-- 7.2.1 Cliente
+create policy "auth_select_Cliente"
+    on public."Cliente" for select to authenticated
+    using (true);
+
+create policy "auth_insert_Cliente"
+    on public."Cliente" for insert to authenticated
+    with check (true);
+
+create policy "auth_update_Cliente"
+    on public."Cliente" for update to authenticated
+    using (true) with check (true);
+
+create policy "auth_delete_Cliente"
+    on public."Cliente" for delete to authenticated
+    using (true);
+
+-- 7.2.2 vehiculos
+create policy "auth_select_vehiculos"
+    on public.vehiculos for select to authenticated
+    using (true);
+
+create policy "auth_insert_vehiculos"
+    on public.vehiculos for insert to authenticated
+    with check (true);
+
+create policy "auth_update_vehiculos"
+    on public.vehiculos for update to authenticated
+    using (true) with check (true);
+
+create policy "auth_delete_vehiculos"
+    on public.vehiculos for delete to authenticated
+    using (true);
+
+-- 7.2.3 orden_de_trabajo
+create policy "auth_select_orden_de_trabajo"
+    on public.orden_de_trabajo for select to authenticated
+    using (true);
+
+create policy "auth_insert_orden_de_trabajo"
+    on public.orden_de_trabajo for insert to authenticated
+    with check (true);
+
+create policy "auth_update_orden_de_trabajo"
+    on public.orden_de_trabajo for update to authenticated
+    using (true) with check (true);
+
+create policy "auth_delete_orden_de_trabajo"
+    on public.orden_de_trabajo for delete to authenticated
+    using (true);
+
+
+-- 7.3 Políticas de Storage del bucket `fotos-vehiculos`.
+--     La lectura pública se queda igual a propósito: el bucket es público y
+--     la app muestra la foto con su URL pública (también dentro del recibo
+--     PDF), sin sesión. Lo que se cierra es la escritura.
+--
+--     Las políticas se limitan al bucket del taller: un usuario autenticado no
+--     puede tocar los objetos de otros buckets.
+drop policy if exists "anon_fotos_vehiculos_insert" on storage.objects;
+drop policy if exists "anon_fotos_vehiculos_update" on storage.objects;
+drop policy if exists "anon_fotos_vehiculos_delete" on storage.objects;
+
+drop policy if exists "auth_fotos_vehiculos_insert" on storage.objects;
+create policy "auth_fotos_vehiculos_insert"
+    on storage.objects
+    for insert
+    to authenticated
+    with check (bucket_id = 'fotos-vehiculos');
+
+drop policy if exists "auth_fotos_vehiculos_update" on storage.objects;
+create policy "auth_fotos_vehiculos_update"
+    on storage.objects
+    for update
+    to authenticated
+    using (bucket_id = 'fotos-vehiculos')
+    with check (bucket_id = 'fotos-vehiculos');
+
+drop policy if exists "auth_fotos_vehiculos_delete" on storage.objects;
+create policy "auth_fotos_vehiculos_delete"
+    on storage.objects
+    for delete
+    to authenticated
+    using (bucket_id = 'fotos-vehiculos');
+
+commit;
+-- 7.4 VERIFICACIÓN.
+--     Ejecuta estas tres consultas después del bloque y compara:
+
+-- 7.4.1 Políticas finales de las tres tablas.
+--       Deben salir 12 filas (4 por tabla), todas con roles = {authenticated}
+--       y ningún `anon_all_*`.
+select
+    tablename,
+    policyname,
+    cmd,
+    roles,
+    qual,
+    with_check
+from pg_policies
+where schemaname = 'public'
+  and tablename in ('Cliente', 'vehiculos', 'orden_de_trabajo')
+order by tablename, cmd, policyname;
+
+-- 7.4.2 Políticas que todavía dejan entrar a `anon` en esas tablas.
+--       Debe salir 0 filas.
+select tablename, policyname, cmd, roles
+from pg_policies
+where schemaname = 'public'
+  and tablename in ('Cliente', 'vehiculos', 'orden_de_trabajo')
+  and roles::text[] && array['anon', 'public']
+order by tablename, policyname;
+
+-- 7.4.3 Políticas finales de Storage para el bucket.
+--       Deben salir 4 filas:
+--         * anon_fotos_vehiculos_select      → lectura pública (se conserva)
+--         * auth_fotos_vehiculos_insert      → subir con sesión
+--         * auth_fotos_vehiculos_update      → reemplazar con sesión
+--         * auth_fotos_vehiculos_delete      → borrar con sesión
+select
+    policyname,
+    cmd,
+    roles,
+    qual,
+    with_check
+from pg_policies
+where schemaname = 'storage'
+  and tablename = 'objects'
+  and (
+        coalesce(qual, '')       like '%fotos-vehiculos%'
+     or coalesce(with_check, '') like '%fotos-vehiculos%'
+  )
+order by cmd, policyname;
+
+
+-- ============================================================================
+--  7.5 REVERSIÓN (solo si algo falla; está comentada a propósito)
+-- ============================================================================
+--
+--  El bloque 7.5.1/7.5.2 devuelve a `anon` el acceso que tenía antes del
+--  bloque 7, pero CONSERVA las políticas `auth_*`: así la app con login sigue
+--  funcionando mientras se investiga el fallo.
+--
+--  Para usar la reversión: copia las líneas en el SQL Editor y quita el `--`
+--  del principio de cada una.
+--
+--  7.5.1 Tablas: devuelve el acceso anónimo (conserva las auth_*).
+--
+-- drop policy if exists "anon_all_Cliente" on public."Cliente";
+-- create policy "anon_all_Cliente"
+--     on public."Cliente" for all to anon
+--     using (true) with check (true);
+--
+-- drop policy if exists "anon_all_vehiculos" on public.vehiculos;
+-- create policy "anon_all_vehiculos"
+--     on public.vehiculos for all to anon
+--     using (true) with check (true);
+--
+-- drop policy if exists "anon_all_orden_de_trabajo" on public.orden_de_trabajo;
+-- create policy "anon_all_orden_de_trabajo"
+--     on public.orden_de_trabajo for all to anon
+--     using (true) with check (true);
+--
+--  7.5.2 Storage: devuelve la escritura anónima (conserva las auth_*).
+--
+-- drop policy if exists "anon_fotos_vehiculos_insert" on storage.objects;
+-- create policy "anon_fotos_vehiculos_insert"
+--     on storage.objects for insert to anon
+--     with check (bucket_id = 'fotos-vehiculos');
+--
+-- drop policy if exists "anon_fotos_vehiculos_update" on storage.objects;
+-- create policy "anon_fotos_vehiculos_update"
+--     on storage.objects for update to anon
+--     using (bucket_id = 'fotos-vehiculos')
+--     with check (bucket_id = 'fotos-vehiculos');
+--
+-- drop policy if exists "anon_fotos_vehiculos_delete" on storage.objects;
+-- create policy "anon_fotos_vehiculos_delete"
+--     on storage.objects for delete to anon
+--     using (bucket_id = 'fotos-vehiculos');
+--
+--  7.5.3 (Opcional) Vuelta COMPLETA al estado anterior: elimina además las
+--        políticas `auth_*`. Ejecútalo solo si vuelves a desplegar la app
+--        antigua, la que no tiene login.
+--
+-- do $$
+-- declare
+--     t text;
+--     pol record;
+-- begin
+--     for t in select unnest(array['Cliente', 'vehiculos', 'orden_de_trabajo']) loop
+--         for pol in
+--             select policyname
+--             from pg_policies
+--             where schemaname = 'public' and tablename = t
+--         loop
+--             execute format('drop policy if exists %I on public.%I', pol.policyname, t);
+--         end loop;
+--     end loop;
+-- end $$;
+--
+-- drop policy if exists "auth_fotos_vehiculos_insert" on storage.objects;
+-- drop policy if exists "auth_fotos_vehiculos_update" on storage.objects;
+-- drop policy if exists "auth_fotos_vehiculos_delete" on storage.objects;
+--
+--  Después de una reversión, vuelve a ejecutar el bloque 7 completo cuando el
+--  problema esté resuelto: borra las `anon_all_*` y restaura el acceso con
+--  sesión.
+-- ============================================================================

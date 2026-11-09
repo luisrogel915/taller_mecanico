@@ -5,6 +5,7 @@ import '../../core/formato.dart';
 import '../../core/lista_controller.dart';
 import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
+import '../../services/auth_service.dart';
 import '../../services/impresor_service.dart';
 import '../../services/orden_de_trabajo_service.dart';
 import '../../services/recibo_service.dart';
@@ -13,6 +14,7 @@ import '../../services/vehiculo_service.dart';
 import '../../services/voz_service.dart';
 import '../../widgets/app_snack.dart';
 import '../../widgets/async_view.dart';
+import '../../widgets/boton_cerrar_sesion.dart';
 import '../../widgets/buscador.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/datos_taller_dialog.dart';
@@ -28,6 +30,7 @@ class OrdenesListScreen extends StatefulWidget {
     this.reciboService,
     this.impresor,
     this.tallerService,
+    this.autenticacion,
   });
 
   /// Servicio de datos. Se crea uno por defecto si no se inyecta.
@@ -50,6 +53,11 @@ class OrdenesListScreen extends StatefulWidget {
   /// Si es `null` se crea uno real con `shared_preferences`.
   final TallerService? tallerService;
 
+  /// Autenticación del botón de cerrar sesión.
+  ///
+  /// Si es `null` se crea una real contra Supabase.
+  final AuthService? autenticacion;
+
   @override
   State<OrdenesListScreen> createState() => OrdenesListScreenState();
 }
@@ -69,6 +77,8 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
       widget.impresor ?? const PrintingImpresorService();
   late final TallerService _tallerService =
       widget.tallerService ?? SharedPreferencesTallerService();
+  late final AuthService _autenticacion =
+      widget.autenticacion ?? SupabaseAuthService();
 
   /// Datos de la lista. Se conservan en memoria para poder refrescarlos sin
   /// volver a montar la lista entera.
@@ -225,6 +235,7 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Actualizar',
           ),
+          BotonCerrarSesion(autenticacion: _autenticacion),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(

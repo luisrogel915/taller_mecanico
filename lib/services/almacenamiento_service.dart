@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/app_exception.dart';
+import '../core/sesion.dart';
 
 /// Sube y borra archivos en Supabase Storage.
 ///
@@ -19,6 +20,13 @@ class AlmacenamientoService {
   final SupabaseClient? _client;
 
   SupabaseClient get _db => _client ?? Supabase.instance.client;
+
+  /// `true` si en este momento hay una sesión iniciada.
+  ///
+  /// Storage responde `403` tanto si falta la política como si la petición fue
+  /// anónima; con este dato se distingue un problema de permisos (no se cierra
+  /// la sesión) de una sesión ausente (hay que volver al login).
+  bool get _haySesion => _db.auth.currentSession != null;
 
   /// Bucket público donde se guardan las fotos de los vehículos.
   static const String bucket = 'fotos-vehiculos';
@@ -41,12 +49,16 @@ class AlmacenamientoService {
           );
       return _db.storage.from(bucket).getPublicUrl(ruta);
     } on StorageException catch (e) {
+      avisarSiLaSesionNoSirve(e, haySesion: _haySesion);
       throw AppException(
-        _mensajeDeError(e),
+        mensajeDeError(e),
         codigo: e.statusCode,
         detalle: e.message,
       );
     } catch (e) {
+      if (avisarSiLaSesionNoSirve(e, haySesion: _haySesion)) {
+        throw AppException(mensajeSesionExpirada, detalle: e.toString());
+      }
       throw AppException(
         'No se pudo subir la foto del vehículo.',
         detalle: e.toString(),
@@ -58,13 +70,18 @@ class AlmacenamientoService {
   ///
   /// Es una operación "best effort": si el archivo no se puede borrar no se
   /// avisa al usuario, porque un huérfano en el bucket no rompe la app.
+  ///
+  /// Lo que sí se avisa es un error de sesión: si el token dejó de servir, la
+  /// app debe volver al login aunque el borrado se descarte.
   Future<void> eliminarFoto(String urlPublica) async {
     final ruta = rutaEnBucket(urlPublica);
     if (ruta == null) return;
     try {
       await _db.storage.from(bucket).remove([ruta]);
-    } catch (_) {
-      // Sin efecto: el archivo huérfano no afecta al funcionamiento.
+    } catch (e) {
+      // Sin efecto sobre la UI: el archivo huérfano no afecta al
+      // funcionamiento. Solo se propaga el aviso de sesión.
+      avisarSiLaSesionNoSirve(e, haySesion: _haySesion);
     }
   }
 
@@ -80,7 +97,7 @@ class AlmacenamientoService {
   }
 
   /// Traduce un error de Storage a un mensaje en español.
-  static String _mensajeDeError(StorageException e) {
+  static String mensajeDeError(StorageException e) {
     final codigo = e.statusCode;
     if (codigo == '404') {
       return 'No se encontró el bucket "$bucket". Créalo en Supabase con el '
@@ -90,9 +107,11 @@ class AlmacenamientoService {
       return 'El bucket "$bucket" no es público. Hazlo público en Supabase o '
           'ajusta sus políticas RLS.';
     }
-    if (codigo == '401' || codigo == '403') {
-      return 'No tienes permisos para subir archivos. Revisa las políticas '
-          'RLS de storage.objects en Supabase.';
+    if (codigo == '401') {
+      return 'Tu sesión ya no es válida. Vuelve a iniciar sesión.';
+    }
+    if (codigo == '403') {
+      return mensajeSinPermiso;
     }
     return 'No se pudo subir la foto del vehículo. ${e.message}';
   }

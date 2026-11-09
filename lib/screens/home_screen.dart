@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
 import '../services/cliente_service.dart';
 import '../services/orden_de_trabajo_service.dart';
 import '../services/vehiculo_service.dart';
@@ -9,7 +10,12 @@ import 'vehiculos/vehiculos_list_screen.dart';
 
 /// Pantalla principal con la navegación entre los tres módulos del taller.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.autenticacion});
+
+  /// Autenticación del botón de cerrar sesión.
+  ///
+  /// Si es `null` se crea una real contra Supabase.
+  final AuthService? autenticacion;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -17,6 +23,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _indice = 0;
+
+  /// Autenticación compartida por los tres módulos.
+  late final AuthService _autenticacion =
+      widget.autenticacion ?? SupabaseAuthService();
 
   /// Servicios compartidos por los tres módulos.
   ///
@@ -40,15 +50,18 @@ class _HomeScreenState extends State<HomeScreen> {
     ClientesListScreen(
       key: _claveClientes,
       servicio: _clienteService,
+      autenticacion: _autenticacion,
     ),
     VehiculosListScreen(
       key: _claveVehiculos,
       servicio: _vehiculoService,
+      autenticacion: _autenticacion,
     ),
     OrdenesListScreen(
       key: _claveOrdenes,
       servicio: _ordenService,
       vehiculoService: _vehiculoService,
+      autenticacion: _autenticacion,
     ),
   ];
 

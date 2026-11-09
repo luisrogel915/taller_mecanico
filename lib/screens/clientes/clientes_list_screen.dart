@@ -3,19 +3,26 @@ import 'package:flutter/material.dart';
 import '../../core/busqueda.dart';
 import '../../core/lista_controller.dart';
 import '../../models/cliente.dart';
+import '../../services/auth_service.dart';
 import '../../services/cliente_service.dart';
 import '../../widgets/app_snack.dart';
 import '../../widgets/async_view.dart';
+import '../../widgets/boton_cerrar_sesion.dart';
 import '../../widgets/buscador.dart';
 import '../../widgets/confirm_dialog.dart';
 import 'cliente_form_screen.dart';
 
 /// Listado de clientes del taller.
 class ClientesListScreen extends StatefulWidget {
-  const ClientesListScreen({super.key, this.servicio});
+  const ClientesListScreen({super.key, this.servicio, this.autenticacion});
 
   /// Servicio de datos. Se crea uno por defecto si no se inyecta.
   final ClienteService? servicio;
+
+  /// Autenticación del botón de cerrar sesión.
+  ///
+  /// Si es `null` se crea una real contra Supabase.
+  final AuthService? autenticacion;
 
   @override
   State<ClientesListScreen> createState() => ClientesListScreenState();
@@ -27,6 +34,9 @@ class ClientesListScreen extends StatefulWidget {
 /// módulo vuelve a quedar visible.
 class ClientesListScreenState extends State<ClientesListScreen> {
   late final ClienteService _servicio = widget.servicio ?? ClienteService();
+
+  late final AuthService _autenticacion =
+      widget.autenticacion ?? SupabaseAuthService();
 
   /// Datos de la lista. Se conservan en memoria para poder refrescarlos sin
   /// volver a montar la lista entera.
@@ -149,6 +159,7 @@ class ClientesListScreenState extends State<ClientesListScreen> {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Actualizar',
           ),
+          BotonCerrarSesion(autenticacion: _autenticacion),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
