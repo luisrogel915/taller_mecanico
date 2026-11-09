@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../core/sesion.dart';
 import '../screens/home_screen.dart';
 import '../screens/login_screen.dart';
 import '../services/auth_service.dart';
@@ -38,23 +39,31 @@ class _SesionGateState extends State<SesionGate> {
   /// `true` si Supabase restauró o abrió una sesión.
   late bool _haySesion = _auth.haySesion;
 
+  /// Aviso que se muestra en el login cuando la sesión dejó de ser válida.
+  String? _aviso;
+
   StreamSubscription<bool>? _suscripcion;
 
   @override
   void initState() {
     super.initState();
     _suscripcion = _auth.cambiosDeSesion.listen(_alCambiarSesion);
+    AvisoSesion.instancia.addListener(_alRecibirAviso);
   }
 
   @override
   void dispose() {
+    AvisoSesion.instancia.removeListener(_alRecibirAviso);
     _suscripcion?.cancel();
     super.dispose();
   }
 
   void _alCambiarSesion(bool haySesion) {
     if (!mounted || haySesion == _haySesion) return;
-    setState(() => _haySesion = haySesion);
+    setState(() {
+      _haySesion = haySesion;
+      if (haySesion) _aviso = null;
+    });
   }
 
   /// Relee la sesión después de un intento de login.
@@ -64,7 +73,33 @@ class _SesionGateState extends State<SesionGate> {
   void _refrescarSesion() {
     if (!mounted) return;
     final hay = _auth.haySesion;
-    if (hay != _haySesion) setState(() => _haySesion = hay);
+    if (hay != _haySesion) {
+      setState(() {
+        _haySesion = hay;
+        if (hay) _aviso = null;
+      });
+    }
+  }
+
+  /// Reacciona a un error de sesión detectado por cualquier servicio.
+  ///
+  /// Si había sesión, la cierra y deja que el stream de Supabase cambie la
+  /// pantalla. Si ya no había (el SDK la cerró al no poder refrescar el
+  /// token), solo deja el aviso para el login.
+  void _alRecibirAviso() {
+    if (!mounted) return;
+    final estabaDentro = _haySesion;
+    setState(() => _aviso = mensajeSesionExpirada);
+    if (estabaDentro) unawaited(_cerrarSesion());
+  }
+
+  Future<void> _cerrarSesion() async {
+    try {
+      await _auth.cerrarSesion();
+    } catch (_) {
+      // El SDK borra la sesión local antes de llamar al servidor, así que el
+      // login sigue siendo el estado correcto aunque la red falle.
+    }
   }
 
   @override
@@ -77,6 +112,7 @@ class _SesionGateState extends State<SesionGate> {
 
     return LoginScreen(
       autenticacion: _auth,
+      mensajeInicial: _aviso,
       alEntrar: _refrescarSesion,
     );
   }

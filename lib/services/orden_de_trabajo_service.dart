@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/app_exception.dart';
+import '../core/sesion.dart';
 import '../models/orden_de_trabajo.dart';
 
 /// Capa de datos de [OrdenDeTrabajo].
@@ -16,6 +17,13 @@ class OrdenDeTrabajoService {
   final SupabaseClient? _client;
 
   SupabaseClient get _db => _client ?? Supabase.instance.client;
+
+  /// `true` si en este momento hay una sesión iniciada.
+  ///
+  /// Se consulta en el momento del error porque la misma respuesta `42501`
+  /// significa cosas distintas con y sin sesión: sin sesión hay que volver al
+  /// login; con sesión es un problema de política RLS y no se debe cerrar.
+  bool get _haySesion => _db.auth.currentSession != null;
 
   /// Columnas usadas para traer el vehículo y su cliente junto a la orden.
   ///
@@ -218,12 +226,16 @@ class OrdenDeTrabajoService {
     } on AppException {
       rethrow;
     } on PostgrestException catch (e) {
+      avisarSiLaSesionNoSirve(e, haySesion: _haySesion);
       throw AppException(
         _mensajeDeError(e, accion),
         codigo: e.code,
         detalle: e.message,
       );
     } catch (e) {
+      if (avisarSiLaSesionNoSirve(e, haySesion: _haySesion)) {
+        throw AppException(mensajeSesionExpirada, detalle: e.toString());
+      }
       throw AppException(
         esErrorDeRed(e)
             ? 'No se pudo $accion. Revisa tu conexión a internet.'
@@ -237,8 +249,7 @@ class OrdenDeTrabajoService {
   static String _mensajeDeError(PostgrestException e, String accion) {
     switch (e.code) {
       case '42501':
-        return 'No tienes permisos para $accion. Revisa las políticas RLS '
-            'de la tabla "orden_de_trabajo" en Supabase.';
+        return mensajeSinPermiso;
       case 'PGRST205':
         return 'La tabla "orden_de_trabajo" no existe en la base de datos.';
       case 'PGRST116':

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/app_exception.dart';
+import '../core/sesion.dart';
 
 /// Abstracción de la autenticación con Supabase Auth.
 ///
@@ -53,9 +54,17 @@ class SupabaseAuthService implements AuthService {
   String? get correo => _db.auth.currentUser?.email;
 
   @override
-  Stream<bool> get cambiosDeSesion => _db.auth.onAuthStateChange
-      .map((estado) => estado.session != null)
-      .distinct();
+  Stream<bool> get cambiosDeSesion => _db.auth.onAuthStateChange.map((estado) {
+        // El SDK cierra la sesión por su cuenta cuando el refresh token ya no
+        // sirve. Se avisa para que el login explique por qué se salió; un
+        // cierre voluntario (SignOutReason.userInitiated) no avisa.
+        if (estado.event == AuthChangeEvent.signedOut &&
+            (estado.signOutReason == SignOutReason.sessionExpired ||
+                estado.signOutReason == SignOutReason.sessionMissing)) {
+          AvisoSesion.instancia.notificar();
+        }
+        return estado.session != null;
+      }).distinct();
 
   @override
   Future<void> iniciarSesion({
