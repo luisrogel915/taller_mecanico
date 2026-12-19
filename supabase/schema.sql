@@ -631,7 +631,8 @@ order by cmd, policyname;
 --  Después de una reversión, vuelve a ejecutar el bloque 7 completo cuando el
 --  problema esté resuelto: borra las `anon_all_*` y restaura el acceso con
 --  sesión.
--- ============================================================================
+-- =======================================================
+=====================
 -- =====================================================
 -- Bloque 8: catálogo de servicios y líneas por orden
 -- =====================================================
@@ -661,3 +662,13 @@ create policy "servicios_authenticated" on servicios
   for all to authenticated using (true) with check (true);
 create policy "orden_servicios_authenticated" on orden_servicios
   for all to authenticated using (true) with check (true);
+
+
+  -- =====================================================
+-- Bloque 9: garantía del trabajo (columnas opcionales)
+-- =====================================================
+alter table orden_de_trabajo
+  add column if not exists garantia_hasta date,
+  add column if not exists garantia_km integer,
+  add column if not exists garantia_condiciones text,
+  add column if not exists km_entrega integer;
