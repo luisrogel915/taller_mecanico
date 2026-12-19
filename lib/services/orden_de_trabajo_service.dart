@@ -166,6 +166,25 @@ class OrdenDeTrabajoService {
     });
   }
 
+  /// Actualiza solo el costo de una orden existente.
+  ///
+  /// Se usa para sincronizar el costo calculado desde las l?neas de servicio
+  /// sin sobrescribir otros campos del formulario que puedan no estar guardados.
+  Future<void> actualizarCosto(int id, double costo) async {
+    await _ejecutar('actualizar el costo de la orden', () async {
+      final filas = await _db
+          .from('orden_de_trabajo')
+          .update({'costo': costo})
+          .eq('id', id)
+          .select('id');
+      if (filas.isEmpty) {
+        throw const AppException(
+          'La orden no existe o no tienes permiso para actualizarla.',
+        );
+      }
+    });
+  }
+
   /// Ejecuta una escritura y, si la base de datos todavía no tiene las
   /// columnas nuevas, la reintenta sin ellas.
   ///

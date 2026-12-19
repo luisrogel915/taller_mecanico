@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../core/formato.dart';
+import '../../core/total_servicios.dart';
 import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
+import '../../models/orden_servicio.dart';
 import '../../models/vehiculo.dart';
 import '../../services/orden_de_trabajo_service.dart';
+import '../../services/orden_servicio_service.dart';
+import '../../services/servicio_service.dart';
 import '../../services/vehiculo_service.dart';
 import '../../services/voz_service.dart';
 import '../../widgets/app_snack.dart';
 import '../../widgets/mic_boton.dart';
+import '../../widgets/orden_servicios_section.dart';
 
 /// Formulario para crear o editar una orden de trabajo.
 ///
@@ -20,6 +25,8 @@ class OrdenFormScreen extends StatefulWidget {
     this.ordenService,
     this.vehiculoService,
     this.vozService,
+    this.ordenServicioService,
+    this.servicioService,
   });
 
   /// Orden a editar. `null` para crear una nueva.
@@ -33,6 +40,12 @@ class OrdenFormScreen extends StatefulWidget {
 
   /// Servicio de dictado por voz. Si es `null` se crea uno real.
   final VozService? vozService;
+
+  /// Servicio de líneas de servicio de la orden.
+  final OrdenServicioService? ordenServicioService;
+
+  /// Servicio del catálogo de servicios.
+  final ServicioService? servicioService;
 
   @override
   State<OrdenFormScreen> createState() => _OrdenFormScreenState();
@@ -89,6 +102,9 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
   String? _baseDictado;
 
   bool _guardando = false;
+  bool _tieneLineasServicio = false;
+  late bool _cargaInicialLineasPendiente = widget.orden?.id != null;
+  late double _costoGuardado = widget.orden?.costo ?? 0;
 
   @override
   void initState() {
@@ -149,6 +165,37 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
     if (fecha.isBefore(primero)) return primero;
     if (fecha.isAfter(ultimo)) return ultimo;
     return fecha;
+  }
+
+  Future<void> _manejarCambioLineas(List<OrdenServicio> lineas) async {
+    final total = redondearDinero(calcularTotalServicios(lineas));
+    final tieneLineas = lineas.isNotEmpty;
+    final esCargaInicial = _cargaInicialLineasPendiente;
+    _cargaInicialLineasPendiente = false;
+
+    if (!mounted) return;
+    setState(() {
+      _tieneLineasServicio = tieneLineas;
+      if (tieneLineas) {
+        _costo.text = _formatearCosto(total);
+      }
+      // Sin líneas: conserva el último valor del costo como punto de partida.
+    });
+
+    // Persistir solo después de una acción del usuario (no en carga inicial),
+    // solo cuando hay líneas (valor calculado) y solo si cambió.
+    if (esCargaInicial || !tieneLineas) return;
+    final ordenId = widget.orden?.id;
+    if (ordenId == null) return;
+    if (total == _costoGuardado) return;
+
+    try {
+      await _ordenService.actualizarCosto(ordenId, total);
+      _costoGuardado = total;
+    } catch (e) {
+      if (!mounted) return;
+      AppSnack.error(context, e);
+    }
   }
 
   Future<void> _guardar() async {
@@ -416,13 +463,16 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
               TextFormField(
                 key: const Key('campo-costo'),
                 controller: _costo,
+                readOnly: _tieneLineasServicio,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Costo estimado *',
-                  prefixIcon: Icon(Icons.payments_outlined),
-                  helperText: 'Escribe 0 si aún no se cotiza',
+                  prefixIcon: const Icon(Icons.payments_outlined),
+                  helperText: _tieneLineasServicio
+                      ? 'Calculado automáticamente desde los servicios'
+                      : 'Escribe 0 si aún no se cotiza',
                 ),
                 validator: (valor) {
                   final texto = valor?.trim().replaceAll(',', '.') ?? '';
@@ -470,7 +520,14 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
                   );
                 },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
+              OrdenServiciosSection(
+                ordenId: widget.orden?.id,
+                ordenServicioService: widget.ordenServicioService,
+                servicioService: widget.servicioService,
+                onLineasChanged: _manejarCambioLineas,
+              ),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: _descripcion,
                 textCapitalization: TextCapitalization.sentences,

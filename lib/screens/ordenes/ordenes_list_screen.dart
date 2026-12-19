@@ -5,9 +5,11 @@ import '../../core/formato.dart';
 import '../../core/lista_controller.dart';
 import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
+import '../../models/orden_servicio.dart';
 import '../../services/auth_service.dart';
 import '../../services/impresor_service.dart';
 import '../../services/orden_de_trabajo_service.dart';
+import '../../services/orden_servicio_service.dart';
 import '../../services/recibo_service.dart';
 import '../../services/taller_service.dart';
 import '../../services/vehiculo_service.dart';
@@ -31,12 +33,13 @@ class OrdenesListScreen extends StatefulWidget {
     this.impresor,
     this.tallerService,
     this.autenticacion,
+    this.ordenServicioService,
   });
 
   /// Servicio de datos. Se crea uno por defecto si no se inyecta.
   final OrdenDeTrabajoService? servicio;
 
-  /// Servicio de vehículos, usado por el formulario para el selector.
+  /// Servicio de veh?culos, usado por el formulario para el selector.
   final VehiculoService? vehiculoService;
 
   /// Servicio de dictado por voz del formulario. Si es `null` se crea uno real.
@@ -45,7 +48,7 @@ class OrdenesListScreen extends StatefulWidget {
   /// Generador de recibos en PDF.
   final ReciboService? reciboService;
 
-  /// Apertura de la vista previa de impresión.
+  /// Apertura de la vista previa de impresi?n.
   final ImpresorService? impresor;
 
   /// Guarda los datos del taller que se ponen en el recibo.
@@ -53,10 +56,13 @@ class OrdenesListScreen extends StatefulWidget {
   /// Si es `null` se crea uno real con `shared_preferences`.
   final TallerService? tallerService;
 
-  /// Autenticación del botón de cerrar sesión.
+  /// Autenticaci?n del bot?n de cerrar sesi?n.
   ///
   /// Si es `null` se crea una real contra Supabase.
   final AuthService? autenticacion;
+
+  /// Servicio de l?neas de servicio de la orden.
+  final OrdenServicioService? ordenServicioService;
 
   @override
   State<OrdenesListScreen> createState() => OrdenesListScreenState();
@@ -71,6 +77,8 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
       widget.servicio ?? OrdenDeTrabajoService();
   late final VehiculoService _vehiculoService =
       widget.vehiculoService ?? VehiculoService();
+  late final OrdenServicioService _ordenServicioService =
+      widget.ordenServicioService ?? OrdenServicioService();
   late final ReciboService _reciboService =
       widget.reciboService ?? const ReciboService();
   late final ImpresorService _impresor =
@@ -209,10 +217,17 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
     if (!mounted) return;
 
     try {
+      final ordenId = orden.id;
+      final servicios = ordenId == null
+          ? const <OrdenServicio>[]
+          : await _ordenServicioService.obtenerPorOrden(ordenId);
+      if (!mounted) return;
+
       final bytes = await _reciboService.generarRecibo(
         orden,
         datos: resultado.config,
         incluirContactoCliente: resultado.incluirContactoCliente,
+        servicios: servicios,
       );
       if (!mounted) return;
       await _impresor.mostrar(
