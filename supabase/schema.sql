@@ -632,3 +632,32 @@ order by cmd, policyname;
 --  problema esté resuelto: borra las `anon_all_*` y restaura el acceso con
 --  sesión.
 -- ============================================================================
+-- =====================================================
+-- Bloque 8: catálogo de servicios y líneas por orden
+-- =====================================================
+create table servicios (
+  id bigint generated always as identity primary key,
+  nombre text not null,
+  descripcion text,
+  precio_base numeric(10,2) not null default 0,
+  activo boolean not null default true,
+  created_at timestamptz default now()
+);
+
+create table orden_servicios (
+  id bigint generated always as identity primary key,
+  orden_id bigint not null references orden_de_trabajo(id) on delete cascade,
+  servicio_id bigint references servicios(id) on delete set null,
+  nombre text not null,
+  precio numeric(10,2) not null,
+  cantidad numeric(10,2) not null default 1,
+  created_at timestamptz default now()
+);
+
+alter table servicios enable row level security;
+alter table orden_servicios enable row level security;
+
+create policy "servicios_authenticated" on servicios
+  for all to authenticated using (true) with check (true);
+create policy "orden_servicios_authenticated" on orden_servicios
+  for all to authenticated using (true) with check (true);
