@@ -1,11 +1,13 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../core/formato.dart';
 import '../models/orden_de_trabajo.dart';
+import '../models/orden_servicio.dart';
 import '../models/taller_config.dart';
 
 /// Genera el recibo en PDF de una orden de trabajo.
@@ -28,17 +30,30 @@ class ReciboService {
   /// Con [incluirContactoCliente] en `false` el recibo omite el teléfono, el
   /// correo y la dirección del cliente. Cuando está en `true`, los datos de
   /// contacto que falten tampoco se imprimen.
+  /// [servicios] son las l?neas de servicio de la orden. Cuando hay l?neas se
+  /// muestra una tabla de detalle; cuando est? vac?o el recibo queda igual que
+  /// antes.
   Future<Uint8List> generarRecibo(
     OrdenDeTrabajo orden, {
     required TallerConfig datos,
     bool incluirContactoCliente = true,
+    List<OrdenServicio> servicios = const [],
   }) async {
     final foto = await _descargarFoto(orden.vehiculo?.fotoUrl);
+    final base = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/NotoSans-Regular.ttf'),
+    );
+    final bold = pw.Font.ttf(
+      await rootBundle.load('assets/fonts/NotoSans-Bold.ttf'),
+    );
     return _construir(
       orden,
       foto: foto,
       datos: datos,
       incluirContactoCliente: incluirContactoCliente,
+      servicios: servicios,
+      base: base,
+      bold: bold,
     );
   }
 
@@ -66,10 +81,19 @@ class ReciboService {
     Uint8List? foto,
     required TallerConfig datos,
     required bool incluirContactoCliente,
+    required List<OrdenServicio> servicios,
+    required pw.Font base,
+    required pw.Font bold,
   }) async {
     final documento = pw.Document(
       title: 'Recibo de orden de trabajo',
       author: datos.nombre,
+      theme: pw.ThemeData.withFont(
+        base: base,
+        bold: bold,
+        italic: base,
+        boldItalic: bold,
+      ),
     );
 
     final vehiculo = orden.vehiculo;
@@ -117,6 +141,7 @@ class ReciboService {
                 ? 'Sin descripción registrada.'
                 : orden.descripcionDelCaso!.trim(),
           ),
+          if (servicios.isNotEmpty) _seccionServicios(servicios, orden),
           _resumenCobro(orden),
           pw.SizedBox(height: 24),
           _firmas(),
@@ -278,6 +303,80 @@ class ReciboService {
         ),
       ),
     );
+  }
+
+  /// Tabla con el detalle de servicios de la orden.
+  pw.Widget _seccionServicios(
+    List<OrdenServicio> servicios,
+    OrdenDeTrabajo orden,
+  ) {
+    return pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.SizedBox(height: 10),
+        pw.Text(
+          'Servicios realizados',
+          style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold),
+        ),
+        pw.SizedBox(height: 6),
+        pw.TableHelper.fromTextArray(
+          border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+          headerStyle: pw.TextStyle(
+            fontSize: 9,
+            fontWeight: pw.FontWeight.bold,
+            color: PdfColors.grey800,
+          ),
+          headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
+          cellStyle: const pw.TextStyle(fontSize: 9),
+          cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          columnWidths: const {
+            0: pw.FlexColumnWidth(3),
+            1: pw.FlexColumnWidth(1),
+            2: pw.FlexColumnWidth(1.4),
+            3: pw.FlexColumnWidth(1.4),
+          },
+          cellAlignments: const {
+            0: pw.Alignment.centerLeft,
+            1: pw.Alignment.centerRight,
+            2: pw.Alignment.centerRight,
+            3: pw.Alignment.centerRight,
+          },
+          headers: const ['Servicio', 'Cantidad', 'Precio', 'Subtotal'],
+          data: [
+            for (final s in servicios)
+              [
+                s.nombre,
+                _cantidad(s.cantidad),
+                formatearDinero(s.precio),
+                formatearDinero(s.precio * s.cantidad),
+              ],
+          ],
+        ),
+        pw.SizedBox(height: 4),
+        pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: pw.BoxDecoration(
+              color: PdfColors.grey100,
+              border: pw.Border.all(color: PdfColors.grey300, width: 0.5),
+            ),
+            child: pw.Text(
+              'Total servicios: ${formatearDinero(orden.costo)}',
+              style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _cantidad(double valor) {
+    if (valor == valor.roundToDouble()) return valor.toStringAsFixed(0);
+    return valor
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
   }
 
   /// Recuadro con el resumen del cobro.

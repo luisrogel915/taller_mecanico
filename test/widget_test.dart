@@ -12,6 +12,7 @@ import 'package:taller_mecanico/core/lista_controller.dart';
 import 'package:taller_mecanico/models/cliente.dart';
 import 'package:taller_mecanico/models/estado_orden.dart';
 import 'package:taller_mecanico/models/orden_de_trabajo.dart';
+import 'package:taller_mecanico/models/orden_servicio.dart';
 import 'package:taller_mecanico/models/taller_config.dart';
 import 'package:taller_mecanico/models/vehiculo.dart';
 import 'package:taller_mecanico/screens/clientes/cliente_form_screen.dart';
@@ -23,6 +24,7 @@ import 'package:taller_mecanico/screens/vehiculos/vehiculos_list_screen.dart';
 import 'package:taller_mecanico/services/cliente_service.dart';
 import 'package:taller_mecanico/services/impresor_service.dart';
 import 'package:taller_mecanico/services/orden_de_trabajo_service.dart';
+import 'package:taller_mecanico/services/orden_servicio_service.dart';
 import 'package:taller_mecanico/services/recibo_service.dart';
 import 'package:taller_mecanico/services/taller_service.dart';
 import 'package:taller_mecanico/services/vehiculo_service.dart';
@@ -645,6 +647,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -694,6 +697,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -743,6 +747,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -827,6 +832,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -861,6 +867,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: taller,
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -906,6 +913,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: taller,
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -950,6 +958,7 @@ void main() {
             ]),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
+            ordenServicioService: _FakeOrdenServicioService(),
           ),
         ),
       );
@@ -973,6 +982,7 @@ void main() {
   });
 
   group('ReciboService', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
     test('genera un PDF con los datos de la orden', () async {
       final servicio = const ReciboService();
 
@@ -1168,6 +1178,96 @@ void main() {
       expect(texto, contains('Ana'), reason: 'El nombre siempre aparece');
       expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
       expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
+    });
+    test('muestra el detalle de servicios cuando la orden tiene l?neas',
+        () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 7,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+        ),
+        datos: const TallerConfig(nombre: 'Taller Uno'),
+        servicios: const [
+          OrdenServicio(
+            ordenId: 7,
+            nombre: 'Cambio de aceite',
+            precio: 150,
+            cantidad: 2,
+          ),
+          OrdenServicio(
+            ordenId: 7,
+            nombre: 'Alineaci?n',
+            precio: 75.5,
+            cantidad: 1,
+          ),
+        ],
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, contains('Cambio de aceite'));
+      expect(texto, contains('Alineaci'));
+      expect(texto, contains('2'), reason: 'Falta la cantidad');
+      expect(texto, contains('150.00'), reason: 'Falta el precio');
+      expect(texto, contains('300.00'), reason: 'Falta el subtotal');
+      expect(texto, contains('75.50'));
+      expect(texto, contains('450000.00'), reason: 'Falta el total de la orden');
+      expect(texto, contains('Servicios'), reason: 'Falta la secci?n de servicios');
+    });
+
+    test('sin servicios el recibo queda como antes', () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 8,
+          estado: EstadoOrden.pendiente,
+          marca: 'Nissan',
+          modelo: 'Sentra',
+        ),
+        datos: const TallerConfig(nombre: 'Taller Uno'),
+        servicios: const [],
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, contains('Taller Uno'));
+      expect(texto, contains('Nissan Sentra'));
+      expect(texto, contains('TRABAJOS REALIZADOS'));
+      expect(texto, contains('450000.00'));
+      expect(texto, isNot(contains('Servicios realizados')));
+      expect(texto, isNot(contains('Total servicios:')));
+    });
+
+    test('muestra nombres de servicio con tildes y ?', () async {
+      final servicio = const ReciboService();
+
+      final bytes = await servicio.generarRecibo(
+        _orden(
+          id: 9,
+          estado: EstadoOrden.enProceso,
+          marca: 'Toyota',
+          modelo: 'Corolla',
+        ),
+        datos: const TallerConfig(nombre: 'Taller ?and?'),
+        servicios: const [
+          OrdenServicio(
+            ordenId: 9,
+            nombre: 'Diagn?stico el?ctrico y ba?o de ?and?',
+            precio: 100,
+            cantidad: 1,
+          ),
+        ],
+      );
+
+      final texto = _textoDelPdf(bytes);
+
+      expect(texto, contains('Diagn?stico el?ctrico y ba?o de ?and?'));
+      expect(texto, contains('Taller ?and?'));
     });
   });
 
@@ -1919,6 +2019,11 @@ class _FakeOrdenService extends OrdenDeTrabajoService {
 }
 
 /// Impresor falso: guarda los bytes en vez de abrir el diálogo del sistema.
+class _FakeOrdenServicioService extends OrdenServicioService {
+  @override
+  Future<List<OrdenServicio>> obtenerPorOrden(int ordenId) async => const [];
+}
+
 class _FakeImpresor implements ImpresorService {
   Uint8List? bytes;
   String? nombre;
@@ -1939,6 +2044,7 @@ class _FakeImpresor implements ImpresorService {
 String _textoDelPdf(Uint8List bytes) {
   final texto = StringBuffer();
   final datos = bytes;
+  final flujos = <String>[];
 
   var pos = 0;
   while (true) {
@@ -1948,14 +2054,14 @@ String _textoDelPdf(Uint8List bytes) {
     final fin = _indiceDe(datos, 'endstream', inicio);
     if (fin < 0) break;
 
-    // El contenido empieza tras "stream" y su salto de línea.
+    // El contenido empieza tras "stream" y su salto de l?nea.
     var contenido = inicio + 'stream'.length;
     while (contenido < fin &&
         (datos[contenido] == 0x0d || datos[contenido] == 0x0a)) {
       contenido++;
     }
 
-    // Y termina antes del salto de línea que precede a "endstream".
+    // Y termina antes del salto de l?nea que precede a "endstream".
     var finContenido = fin;
     while (finContenido > contenido &&
         (datos[finContenido - 1] == 0x0d || datos[finContenido - 1] == 0x0a)) {
@@ -1966,7 +2072,9 @@ String _textoDelPdf(Uint8List bytes) {
       final inflado = ZLibCodec().decode(
         datos.sublist(contenido, finContenido),
       );
-      texto.write(latin1.decode(inflado, allowInvalid: true));
+      final decodificado = latin1.decode(inflado, allowInvalid: true);
+      flujos.add(decodificado);
+      texto.write(decodificado);
     } catch (_) {
       // Los flujos que no son de contenido (las fotos) no se pueden inflar.
     }
@@ -1974,10 +2082,66 @@ String _textoDelPdf(Uint8List bytes) {
     pos = fin + 'endstream'.length;
   }
 
-  return texto.toString();
-}
+  // Las fuentes TrueType con codificaci?n Identity-H guardan el texto como
+  // CIDs hex (<0001...>) mapeados por un ToUnicode CMap. Decodificamos esos
+  // hex para que las aserciones puedan leer el contenido real.
+  final mapas = <Map<String, String>>[];
+  final bfchar = RegExp(r'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>');
+  for (final flujo in flujos) {
+    if (!flujo.contains('beginbfchar')) continue;
+    final mapa = <String, String>{};
+    for (final m in bfchar.allMatches(flujo)) {
+      final src = m.group(1)!.toUpperCase();
+      final dst = m.group(2)!;
+      final runes = <int>[];
+      for (var i = 0; i + 4 <= dst.length; i += 4) {
+        runes.add(int.parse(dst.substring(i, i + 4), radix: 16));
+      }
+      if (runes.isNotEmpty) {
+        mapa[src] = String.fromCharCodes(runes);
+      }
+    }
+    if (mapa.isNotEmpty) mapas.add(mapa);
+  }
 
-/// Devuelve la posición de [texto] dentro de [datos], o -1 si no aparece.
+  if (mapas.isNotEmpty) {
+    final hex = RegExp(r'<([0-9A-Fa-f]+)>');
+    // Decodifica todo el documento con CADA CMap por separado y concatena.
+    // Cada fuente (regular/bold) tiene su propio ToUnicode; concatenar evita
+    // mezclar por string y conserva el texto de ambas fuentes para los asserts.
+    for (final mapa in mapas) {
+      final sb = StringBuffer();
+      var mapeado = false;
+      for (final flujo in flujos) {
+        for (final m in hex.allMatches(flujo)) {
+          final h = m.group(1)!.toUpperCase();
+          if (h.length % 4 != 0) continue;
+          var fragmento = StringBuffer();
+          var fragmentoMapeado = false;
+          for (var i = 0; i + 4 <= h.length; i += 4) {
+            final clave = h.substring(i, i + 4);
+            final valor = mapa[clave];
+            if (valor != null) {
+              fragmento.write(valor);
+              fragmentoMapeado = true;
+            } else {
+              // Algunos CIDs (p. ej. espacio) no aparecen en el ToUnicode.
+              fragmento.write(' ');
+            }
+          }
+          if (fragmentoMapeado) {
+            if (sb.isNotEmpty) sb.write(' ');
+            sb.write(fragmento.toString());
+            mapeado = true;
+          }
+        }
+      }
+      if (mapeado) texto.write(sb.toString());
+    }
+  }
+
+  return texto.toString();
+}/// Devuelve la posición de [texto] dentro de [datos], o -1 si no aparece.
 int _indiceDe(Uint8List datos, String texto, int desde) {
   final patrono = latin1.encode(texto);
 
