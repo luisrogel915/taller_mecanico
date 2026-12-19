@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
 import '../services/cliente_service.dart';
 import '../services/orden_de_trabajo_service.dart';
+import '../services/servicio_service.dart';
 import '../services/vehiculo_service.dart';
 import 'clientes/clientes_list_screen.dart';
 import 'ordenes/ordenes_list_screen.dart';
+import 'servicios/servicios_list_screen.dart';
 import 'vehiculos/vehiculos_list_screen.dart';
 
-/// Pantalla principal con la navegación entre los tres módulos del taller.
+/// Pantalla principal con la navegación entre los módulos del taller.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.autenticacion});
 
@@ -28,18 +30,20 @@ class _HomeScreenState extends State<HomeScreen> {
   late final AuthService _autenticacion =
       widget.autenticacion ?? SupabaseAuthService();
 
-  /// Servicios compartidos por los tres módulos.
+  /// Servicios compartidos por los módulos.
   ///
   /// Se crean una sola vez para que todos los listados y formularios
   /// hablen con la misma instancia de Supabase.
   late final ClienteService _clienteService = ClienteService();
   late final VehiculoService _vehiculoService = VehiculoService();
   late final OrdenDeTrabajoService _ordenService = OrdenDeTrabajoService();
+  late final ServicioService _servicioService = ServicioService();
 
   /// Claves para poder pedirle a cada listado que recargue sus datos.
   final _claveClientes = GlobalKey<ClientesListScreenState>();
   final _claveVehiculos = GlobalKey<VehiculosListScreenState>();
   final _claveOrdenes = GlobalKey<OrdenesListScreenState>();
+  final _claveServicios = GlobalKey<ServiciosListScreenState>();
 
   /// Los módulos se mantienen vivos en un [IndexedStack] para no perder
   /// el estado de scroll.
@@ -63,6 +67,11 @@ class _HomeScreenState extends State<HomeScreen> {
       vehiculoService: _vehiculoService,
       autenticacion: _autenticacion,
     ),
+    ServiciosListScreen(
+      key: _claveServicios,
+      servicio: _servicioService,
+      autenticacion: _autenticacion,
+    ),
   ];
 
   /// Vuelve a pedir los datos del módulo que queda visible.
@@ -83,6 +92,8 @@ class _HomeScreenState extends State<HomeScreen> {
         _claveVehiculos.currentState?.recargar();
       case 2:
         _claveOrdenes.currentState?.recargar();
+      case 3:
+        _claveServicios.currentState?.recargar();
     }
   }
 
@@ -111,6 +122,11 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icon(Icons.assignment_outlined),
             selectedIcon: Icon(Icons.assignment_rounded),
             label: 'Órdenes',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.home_repair_service_outlined),
+            selectedIcon: Icon(Icons.home_repair_service_rounded),
+            label: 'Servicios',
           ),
         ],
       ),
