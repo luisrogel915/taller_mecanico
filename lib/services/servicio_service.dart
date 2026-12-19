@@ -36,6 +36,18 @@ class ServicioService {
     });
   }
 
+  /// Obtiene los servicios activos disponibles para agregar a una orden.
+  Future<List<Servicio>> obtenerServiciosActivos() async {
+    return _ejecutar('obtener los servicios', () async {
+      final respuesta = await _db
+          .from('servicios')
+          .select('*')
+          .eq('activo', true)
+          .order('nombre', ascending: true);
+      return respuesta.map(Servicio.fromMap).toList();
+    });
+  }
+
   /// Inserta un servicio nuevo y devuelve el registro con su `id` asignado.
   Future<Servicio> guardarServicio(Servicio servicio) async {
     return _ejecutar('guardar el servicio', () async {

@@ -5,10 +5,13 @@ import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
 import '../../models/vehiculo.dart';
 import '../../services/orden_de_trabajo_service.dart';
+import '../../services/orden_servicio_service.dart';
+import '../../services/servicio_service.dart';
 import '../../services/vehiculo_service.dart';
 import '../../services/voz_service.dart';
 import '../../widgets/app_snack.dart';
 import '../../widgets/mic_boton.dart';
+import '../../widgets/orden_servicios_section.dart';
 
 /// Formulario para crear o editar una orden de trabajo.
 ///
@@ -20,6 +23,8 @@ class OrdenFormScreen extends StatefulWidget {
     this.ordenService,
     this.vehiculoService,
     this.vozService,
+    this.ordenServicioService,
+    this.servicioService,
   });
 
   /// Orden a editar. `null` para crear una nueva.
@@ -33,6 +38,12 @@ class OrdenFormScreen extends StatefulWidget {
 
   /// Servicio de dictado por voz. Si es `null` se crea uno real.
   final VozService? vozService;
+
+  /// Servicio de líneas de servicio de la orden.
+  final OrdenServicioService? ordenServicioService;
+
+  /// Servicio del catálogo de servicios.
+  final ServicioService? servicioService;
 
   @override
   State<OrdenFormScreen> createState() => _OrdenFormScreenState();
@@ -470,7 +481,13 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
                   );
                 },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
+              OrdenServiciosSection(
+                ordenId: widget.orden?.id,
+                ordenServicioService: widget.ordenServicioService,
+                servicioService: widget.servicioService,
+              ),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: _descripcion,
                 textCapitalization: TextCapitalization.sentences,
