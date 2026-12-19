@@ -20,6 +20,7 @@ class OrdenServiciosSection extends StatefulWidget {
     required this.ordenId,
     this.ordenServicioService,
     this.servicioService,
+    this.onLineasChanged,
   });
 
   /// Identificador de la orden. `null` cuando la orden aún no se ha guardado.
@@ -30,6 +31,12 @@ class OrdenServiciosSection extends StatefulWidget {
 
   /// Servicio del catálogo de servicios.
   final ServicioService? servicioService;
+
+  /// Se llama cuando cambian las líneas cargadas de la orden.
+  ///
+  /// Incluye la carga inicial y las recargas después de agregar, editar o
+  /// eliminar una línea.
+  final ValueChanged<List<OrdenServicio>>? onLineasChanged;
 
   @override
   State<OrdenServiciosSection> createState() => _OrdenServiciosSectionState();
@@ -51,10 +58,14 @@ class _OrdenServiciosSectionState extends State<OrdenServiciosSection> {
     _lineas = _cargar();
   }
 
-  Future<List<OrdenServicio>> _cargar() {
+  Future<List<OrdenServicio>> _cargar() async {
     final ordenId = widget.ordenId;
-    if (ordenId == null) return Future.value(const <OrdenServicio>[]);
-    return _ordenServicioService.obtenerPorOrden(ordenId);
+    if (ordenId == null) return const <OrdenServicio>[];
+    final lineas = await _ordenServicioService.obtenerPorOrden(ordenId);
+    if (mounted) {
+      widget.onLineasChanged?.call(lineas);
+    }
+    return lineas;
   }
 
   void _recargar() {
