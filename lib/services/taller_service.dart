@@ -30,6 +30,8 @@ class SharedPreferencesTallerService implements TallerService {
   static const String _claveDireccion = 'taller_direccion';
   static const String _claveTelefono = 'taller_telefono';
   static const String _claveCorreo = 'taller_correo';
+  static const String _claveGarantiaCondicionesDefault =
+      'taller_garantia_condiciones_default';
 
   Future<SharedPreferences> get _preferencias async =>
       _prefs ?? await SharedPreferences.getInstance();
@@ -44,6 +46,8 @@ class SharedPreferencesTallerService implements TallerService {
         direccion: prefs.getString(_claveDireccion) ?? '',
         telefono: prefs.getString(_claveTelefono) ?? '',
         correo: prefs.getString(_claveCorreo) ?? '',
+        garantiaCondicionesDefault:
+            prefs.getString(_claveGarantiaCondicionesDefault) ?? '',
       );
     } catch (_) {
       // Si las preferencias no están disponibles, el recibo se genera igual

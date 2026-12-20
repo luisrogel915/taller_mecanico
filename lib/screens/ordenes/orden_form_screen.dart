@@ -5,10 +5,12 @@ import '../../core/total_servicios.dart';
 import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
 import '../../models/orden_servicio.dart';
+import '../../models/taller_config.dart';
 import '../../models/vehiculo.dart';
 import '../../services/orden_de_trabajo_service.dart';
 import '../../services/orden_servicio_service.dart';
 import '../../services/servicio_service.dart';
+import '../../services/taller_service.dart';
 import '../../services/vehiculo_service.dart';
 import '../../services/voz_service.dart';
 import '../../widgets/app_snack.dart';
@@ -27,6 +29,7 @@ class OrdenFormScreen extends StatefulWidget {
     this.vozService,
     this.ordenServicioService,
     this.servicioService,
+    this.tallerService,
   });
 
   /// Orden a editar. `null` para crear una nueva.
@@ -47,6 +50,9 @@ class OrdenFormScreen extends StatefulWidget {
   /// Servicio del catálogo de servicios.
   final ServicioService? servicioService;
 
+  /// Servicio de configuración del taller (condiciones de garantía por defecto).
+  final TallerService? tallerService;
+
   @override
   State<OrdenFormScreen> createState() => _OrdenFormScreenState();
 }
@@ -57,6 +63,8 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
       widget.ordenService ?? OrdenDeTrabajoService();
   late final VehiculoService _vehiculoService =
       widget.vehiculoService ?? VehiculoService();
+  late final TallerService _tallerService =
+      widget.tallerService ?? SharedPreferencesTallerService();
   late final VozService _vozService = widget.vozService ?? SpeechToTextVozService();
 
   /// `true` cuando el servicio de voz se creó aquí y hay que liberarlo.
@@ -70,6 +78,15 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
   );
   late final TextEditingController _kilometraje = TextEditingController(
     text: widget.orden?.kilometraje?.toString() ?? '',
+  );
+  late final TextEditingController _kmEntrega = TextEditingController(
+    text: widget.orden?.kmEntrega?.toString() ?? '',
+  );
+  late final TextEditingController _garantiaKm = TextEditingController(
+    text: widget.orden?.garantiaKm?.toString() ?? '',
+  );
+  late final TextEditingController _garantiaCondiciones = TextEditingController(
+    text: widget.orden?.garantiaCondiciones ?? '',
   );
   late final TextEditingController _descripcion = TextEditingController(
     text: widget.orden?.descripcionDelCaso ?? '',
@@ -95,6 +112,12 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
   /// Fecha de entrega, opcional.
   late DateTime? _fechaEntrega = widget.orden?.fechaDeEntrega;
 
+  /// Fecha hasta la que aplica la garantía (opcional).
+  late DateTime? _garantiaHasta = widget.orden?.garantiaHasta;
+
+  /// Valor original de garantía cargado al abrir (para regla de validación).
+  late final DateTime? _garantiaHastaOriginal = widget.orden?.garantiaHasta;
+
   /// Texto que había en la descripción antes de empezar a dictar.
   ///
   /// Sirve para que cada resultado del micrófono reemplace el fragmento
@@ -111,6 +134,27 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
     super.initState();
     _vehiculoId = widget.orden?.vehiculoId;
     _vehiculos = _vehiculoService.obtenerVehiculos();
+    _precargarCondicionesGarantia();
+  }
+
+  /// Precarga condiciones por defecto solo al crear una orden nueva.
+  Future<void> _precargarCondicionesGarantia() async {
+    if (_esEdicion) return;
+    if (_garantiaCondiciones.text.trim().isNotEmpty) return;
+    try {
+      final config = await _tallerService.cargar();
+      if (!mounted || _esEdicion) return;
+      if (_garantiaCondiciones.text.trim().isNotEmpty) return;
+      final texto = config.garantiaCondicionesDefault.trim().isNotEmpty
+          ? config.garantiaCondicionesDefault.trim()
+          : TallerConfig.condicionesGarantiaEjemplo;
+      _garantiaCondiciones.text = texto;
+    } catch (_) {
+      // Si falla la carga, se deja el ejemplo para que el usuario lo edite.
+      if (mounted && _garantiaCondiciones.text.trim().isEmpty) {
+        _garantiaCondiciones.text = TallerConfig.condicionesGarantiaEjemplo;
+      }
+    }
   }
 
   @override
@@ -118,6 +162,9 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
     _costo.dispose();
     _anticipo.dispose();
     _kilometraje.dispose();
+    _kmEntrega.dispose();
+    _garantiaKm.dispose();
+    _garantiaCondiciones.dispose();
     _descripcion.dispose();
     if (_vozPropia) _vozService.dispose();
     super.dispose();
@@ -158,6 +205,44 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
     if (fecha != null && mounted) {
       setState(() => _fechaEntrega = fecha);
     }
+  }
+
+  Future<void> _elegirGarantiaHasta() async {
+    final hoy = _soloFecha(DateTime.now());
+    final primero = DateTime(2000);
+    final ultimo = hoy.add(const Duration(days: 365 * 10));
+    final inicial = _garantiaHasta ?? hoy;
+    final fecha = await showDatePicker(
+      context: context,
+      initialDate: _acotarFecha(inicial, primero, ultimo),
+      firstDate: primero,
+      lastDate: ultimo,
+      helpText: 'Garantía válida hasta',
+    );
+    if (fecha != null && mounted) {
+      setState(() => _garantiaHasta = _soloFecha(fecha));
+    }
+  }
+
+  void _limpiarGarantiaHasta() {
+    setState(() => _garantiaHasta = null);
+  }
+
+  void _aplicarAtajoGarantia(int dias) {
+    final hoy = _soloFecha(DateTime.now());
+    setState(() => _garantiaHasta = hoy.add(Duration(days: dias)));
+  }
+
+  static DateTime _soloFecha(DateTime fecha) =>
+      DateTime(fecha.year, fecha.month, fecha.day);
+
+  /// `true` si el usuario cambió la fecha de garantía respecto a la original.
+  bool _cambioFechaGarantia() {
+    final a = _garantiaHasta;
+    final b = _garantiaHastaOriginal;
+    if (a == null && b == null) return false;
+    if (a == null || b == null) return true;
+    return _soloFecha(a) != _soloFecha(b);
   }
 
   /// Mantiene una fecha dentro del rango admitido por el selector.
@@ -219,6 +304,18 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
       return;
     }
 
+    // La fecha de garantía solo se valida cuando el usuario la cambia/elige.
+    // Si la orden ya traía una fecha anterior a hoy y no se tocó, se permite.
+    if (_garantiaHasta != null &&
+        _cambioFechaGarantia() &&
+        _soloFecha(_garantiaHasta!).isBefore(_soloFecha(DateTime.now()))) {
+      AppSnack.info(
+        context,
+        'La fecha de garantía no puede ser anterior a hoy',
+      );
+      return;
+    }
+
     setState(() => _guardando = true);
 
     final orden = OrdenDeTrabajo(
@@ -232,6 +329,12 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
       fechaDeEntrega: _fechaEntrega,
       descripcionDelCaso:
           _descripcion.text.trim().isEmpty ? null : _descripcion.text.trim(),
+      garantiaHasta: _garantiaHasta,
+      garantiaKm: _leerEntero(_garantiaKm.text),
+      garantiaCondiciones: _garantiaCondiciones.text.trim().isEmpty
+          ? null
+          : _garantiaCondiciones.text.trim(),
+      kmEntrega: _leerEntero(_kmEntrega.text),
     );
 
     try {
@@ -528,6 +631,93 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
                 onLineasChanged: _manejarCambioLineas,
               ),
               const SizedBox(height: 24),
+              Text(
+                'Garantía',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              _SelectorFecha(
+                key: const Key('selector-garantia-hasta'),
+                etiqueta: 'Garantía válida hasta',
+                fecha: _garantiaHasta,
+                onTap: _elegirGarantiaHasta,
+                onLimpiar: _garantiaHasta == null ? null : _limpiarGarantiaHasta,
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionChip(
+                    key: const Key('garantia-30-dias'),
+                    label: const Text('30 días'),
+                    onPressed: () => _aplicarAtajoGarantia(30),
+                  ),
+                  ActionChip(
+                    key: const Key('garantia-60-dias'),
+                    label: const Text('60 días'),
+                    onPressed: () => _aplicarAtajoGarantia(60),
+                  ),
+                  ActionChip(
+                    key: const Key('garantia-90-dias'),
+                    label: const Text('90 días'),
+                    onPressed: () => _aplicarAtajoGarantia(90),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('campo-km-entrega'),
+                controller: _kmEntrega,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Kilometraje de entrega',
+                  prefixIcon: Icon(Icons.speed_outlined),
+                  helperText: 'Opcional',
+                ),
+                validator: (valor) {
+                  final texto = valor?.trim() ?? '';
+                  if (texto.isEmpty) return null;
+                  final km = int.tryParse(texto);
+                  if (km == null) return 'El kilometraje debe ser un número entero';
+                  if (km < 0) return 'El kilometraje no puede ser negativo';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('campo-garantia-km'),
+                controller: _garantiaKm,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Kilometraje límite de garantía',
+                  prefixIcon: Icon(Icons.speed_outlined),
+                  helperText: 'Opcional',
+                ),
+                validator: (valor) {
+                  final texto = valor?.trim() ?? '';
+                  if (texto.isEmpty) return null;
+                  final km = int.tryParse(texto);
+                  if (km == null) return 'El kilometraje debe ser un número entero';
+                  if (km < 0) return 'El kilometraje no puede ser negativo';
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                key: const Key('campo-garantia-condiciones'),
+                controller: _garantiaCondiciones,
+                textCapitalization: TextCapitalization.sentences,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  labelText: 'Condiciones de garantía',
+                  prefixIcon: Icon(Icons.verified_user_outlined),
+                  alignLabelWithHint: true,
+                  helperText: 'Opcional. Se precarga con el texto por defecto del taller.',
+                ),
+              ),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: _descripcion,
                 textCapitalization: TextCapitalization.sentences,
@@ -568,6 +758,7 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
 /// Campo que muestra una fecha y abre el selector al pulsarlo.
 class _SelectorFecha extends StatelessWidget {
   const _SelectorFecha({
+    super.key,
     required this.etiqueta,
     required this.fecha,
     required this.onTap,

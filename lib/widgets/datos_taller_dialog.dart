@@ -11,11 +11,10 @@ class DatosTallerResultado {
     required this.incluirContactoCliente,
   });
 
-  /// Datos que se usaron en el recibo.
+  /// Datos que se usaron en el recibo/comprobante.
   final TallerConfig config;
 
-  /// `true` si el usuario pidió que los datos se guarden para el próximo
-  /// recibo.
+  /// `true` si el usuario pidió que los datos se guarden para la próxima vez.
   final bool recordar;
 
   /// `true` si el recibo debe incluir el teléfono, el correo y la dirección
@@ -37,6 +36,8 @@ class DatosTallerResultado {
 Future<DatosTallerResultado?> pedirDatosTaller(
   BuildContext context, {
   required TallerService tallerService,
+  String titulo = 'Datos del taller',
+  String textoConfirmar = 'Generar recibo',
 }) async {
   final inicial = await tallerService.cargar();
   if (!context.mounted) return null;
@@ -45,6 +46,8 @@ Future<DatosTallerResultado?> pedirDatosTaller(
     context: context,
     builder: (dialogContext) => _DatosTallerDialog(
       inicial: inicial,
+      titulo: titulo,
+      textoConfirmar: textoConfirmar,
       onConfirmar: (resultado) async {
         if (resultado.recordar) {
           try {
@@ -67,6 +70,8 @@ class _DatosTallerDialog extends StatefulWidget {
   const _DatosTallerDialog({
     required this.inicial,
     required this.onConfirmar,
+    required this.titulo,
+    required this.textoConfirmar,
   });
 
   /// Datos con los que se precarga el formulario.
@@ -74,6 +79,9 @@ class _DatosTallerDialog extends StatefulWidget {
 
   /// Callback con los datos confirmados por el usuario.
   final Future<void> Function(DatosTallerResultado resultado) onConfirmar;
+
+  final String titulo;
+  final String textoConfirmar;
 
   @override
   State<_DatosTallerDialog> createState() => _DatosTallerDialogState();
@@ -92,8 +100,10 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
       TextEditingController(text: widget.inicial.telefono);
   late final TextEditingController _correo =
       TextEditingController(text: widget.inicial.correo);
+  late final TextEditingController _garantiaCondiciones =
+      TextEditingController(text: widget.inicial.garantiaCondicionesDefault);
 
-  /// Si los datos se guardan para el próximo recibo.
+  /// Si los datos se guardan para la próxima vez.
   bool _recordar = true;
 
   /// Si el recibo incluye el contacto del cliente.
@@ -108,6 +118,7 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
     _direccion.dispose();
     _telefono.dispose();
     _correo.dispose();
+    _garantiaCondiciones.dispose();
     super.dispose();
   }
 
@@ -121,6 +132,7 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
       direccion: _direccion.text.trim(),
       telefono: _telefono.text.trim(),
       correo: _correo.text.trim(),
+      garantiaCondicionesDefault: _garantiaCondiciones.text.trim(),
     );
 
     await widget.onConfirmar(
@@ -136,7 +148,7 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       scrollable: true,
-      title: const Text('Datos del taller'),
+      title: Text(widget.titulo),
       content: SizedBox(
         width: 420,
         child: Form(
@@ -194,7 +206,7 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
                 key: const Key('datos-taller-correo'),
                 controller: _correo,
                 keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.done,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Correo (opcional)',
                   border: OutlineInputBorder(),
@@ -233,6 +245,21 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('datos-taller-garantia-condiciones'),
+                controller: _garantiaCondiciones,
+                minLines: 2,
+                maxLines: 4,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  labelText: 'Condiciones de garantía por defecto',
+                  helperText:
+                      'Se precargan en órdenes nuevas. Puedes editarlas.',
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+              ),
             ],
           ),
         ),
@@ -244,7 +271,7 @@ class _DatosTallerDialogState extends State<_DatosTallerDialog> {
         ),
         FilledButton(
           onPressed: _confirmar,
-          child: const Text('Generar recibo'),
+          child: Text(widget.textoConfirmar),
         ),
       ],
     );

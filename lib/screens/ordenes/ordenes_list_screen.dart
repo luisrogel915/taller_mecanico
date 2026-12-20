@@ -7,6 +7,7 @@ import '../../models/estado_orden.dart';
 import '../../models/orden_de_trabajo.dart';
 import '../../models/orden_servicio.dart';
 import '../../services/auth_service.dart';
+import '../../services/comprobante_garantia_service.dart';
 import '../../services/impresor_service.dart';
 import '../../services/orden_de_trabajo_service.dart';
 import '../../services/orden_servicio_service.dart';
@@ -34,12 +35,13 @@ class OrdenesListScreen extends StatefulWidget {
     this.tallerService,
     this.autenticacion,
     this.ordenServicioService,
+    this.comprobanteService,
   });
 
   /// Servicio de datos. Se crea uno por defecto si no se inyecta.
   final OrdenDeTrabajoService? servicio;
 
-  /// Servicio de veh?culos, usado por el formulario para el selector.
+  /// Servicio de vehículos, usado por el formulario para el selector.
   final VehiculoService? vehiculoService;
 
   /// Servicio de dictado por voz del formulario. Si es `null` se crea uno real.
@@ -48,7 +50,7 @@ class OrdenesListScreen extends StatefulWidget {
   /// Generador de recibos en PDF.
   final ReciboService? reciboService;
 
-  /// Apertura de la vista previa de impresi?n.
+  /// Apertura de la vista previa de impresión.
   final ImpresorService? impresor;
 
   /// Guarda los datos del taller que se ponen en el recibo.
@@ -56,13 +58,16 @@ class OrdenesListScreen extends StatefulWidget {
   /// Si es `null` se crea uno real con `shared_preferences`.
   final TallerService? tallerService;
 
-  /// Autenticaci?n del bot?n de cerrar sesi?n.
+  /// Autenticación del botón de cerrar sesión.
   ///
   /// Si es `null` se crea una real contra Supabase.
   final AuthService? autenticacion;
 
-  /// Servicio de l?neas de servicio de la orden.
+  /// Servicio de líneas de servicio de la orden.
   final OrdenServicioService? ordenServicioService;
+
+  /// Generador del comprobante de garantía en PDF.
+  final ComprobanteGarantiaService? comprobanteService;
 
   @override
   State<OrdenesListScreen> createState() => OrdenesListScreenState();
@@ -81,6 +86,8 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
       widget.ordenServicioService ?? OrdenServicioService();
   late final ReciboService _reciboService =
       widget.reciboService ?? const ReciboService();
+  late final ComprobanteGarantiaService _comprobanteService =
+      widget.comprobanteService ?? const ComprobanteGarantiaService();
   late final ImpresorService _impresor =
       widget.impresor ?? const PrintingImpresorService();
   late final TallerService _tallerService =
@@ -91,9 +98,7 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
   /// Datos de la lista. Se conservan en memoria para poder refrescarlos sin
   /// volver a montar la lista entera.
   late final ListaController<OrdenDeTrabajo> _controller =
-      ListaController<OrdenDeTrabajo>(
-    cargar: () => _servicio.obtenerOrdenes(),
-  );
+      ListaController<OrdenDeTrabajo>(cargar: () => _servicio.obtenerOrdenes());
 
   /// Filtro por estado. `null` significa "todas".
   EstadoOrden? _filtro;
@@ -128,12 +133,7 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
     if (error == null) return;
     if (!_controller.hayDatos) return;
 
-    AppSnack.error(
-      context,
-      error,
-      accion: 'Reintentar',
-      onAccion: _recargar,
-    );
+    AppSnack.error(context, error, accion: 'Reintentar', onAccion: _recargar);
   }
 
   /// Aplica el filtro de estado y el buscador sobre la lista.
@@ -240,6 +240,50 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
     }
   }
 
+  /// Genera el comprobante de trabajo y garantía en PDF.
+  ///
+  /// Carga los servicios de la orden antes de generar el PDF. Si la carga
+  /// falla, muestra un mensaje claro y no genera el comprobante.
+  Future<void> _generarComprobanteGarantia(OrdenDeTrabajo orden) async {
+    final resultado = await pedirDatosTaller(
+      context,
+      tallerService: _tallerService,
+      titulo: 'Datos del taller',
+      textoConfirmar: 'Generar comprobante',
+    );
+    if (resultado == null) return;
+    if (!mounted) return;
+
+    final ordenId = orden.id;
+    List<OrdenServicio> servicios = const [];
+    if (ordenId != null) {
+      try {
+        servicios = await _ordenServicioService.obtenerPorOrden(ordenId);
+      } catch (e) {
+        if (!mounted) return;
+        AppSnack.error(context, e);
+        return;
+      }
+    }
+    if (!mounted) return;
+
+    try {
+      final bytes = await _comprobanteService.generarComprobante(
+        orden,
+        datos: resultado.config,
+        servicios: servicios,
+      );
+      if (!mounted) return;
+      await _impresor.mostrar(
+        bytes,
+        nombre: _comprobanteService.nombreArchivo(orden),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      AppSnack.error(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -305,6 +349,7 @@ class OrdenesListScreenState extends State<OrdenesListScreen> {
                         onEditar: () => _abrirFormulario(orden: orden),
                         onEliminar: () => _eliminar(orden),
                         onRecibo: () => _generarRecibo(orden),
+                        onComprobante: () => _generarComprobanteGarantia(orden),
                       );
                     },
                   ),
@@ -343,9 +388,8 @@ class _FiltroEstado extends StatelessWidget {
             FilterChip(
               label: Text(estado.etiqueta),
               selected: seleccionado == estado,
-              onSelected: (_) => onSeleccion(
-                seleccionado == estado ? null : estado,
-              ),
+              onSelected: (_) =>
+                  onSeleccion(seleccionado == estado ? null : estado),
             ),
             const SizedBox(width: 8),
           ],
@@ -361,12 +405,14 @@ class _OrdenCard extends StatelessWidget {
     required this.onEditar,
     required this.onEliminar,
     required this.onRecibo,
+    required this.onComprobante,
   });
 
   final OrdenDeTrabajo orden;
   final VoidCallback onEditar;
   final VoidCallback onEliminar;
   final VoidCallback onRecibo;
+  final VoidCallback onComprobante;
 
   @override
   Widget build(BuildContext context) {
@@ -402,6 +448,7 @@ class _OrdenCard extends StatelessWidget {
                     tooltip: 'Acciones',
                     onSelected: (opcion) {
                       if (opcion == 'recibo') onRecibo();
+                      if (opcion == 'comprobante') onComprobante();
                       if (opcion == 'editar') onEditar();
                       if (opcion == 'eliminar') onEliminar();
                     },
@@ -411,6 +458,14 @@ class _OrdenCard extends StatelessWidget {
                         child: ListTile(
                           leading: Icon(Icons.picture_as_pdf_outlined),
                           title: Text('Generar recibo'),
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'comprobante',
+                        child: ListTile(
+                          leading: Icon(Icons.verified_outlined),
+                          title: Text('Comprobante de garantía'),
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
@@ -543,17 +598,17 @@ class _BadgeEstado extends StatelessWidget {
 
     final (Color fondo, Color texto) = switch (estado) {
       EstadoOrden.pendiente => (
-          esquema.errorContainer,
-          esquema.onErrorContainer,
-        ),
+        esquema.errorContainer,
+        esquema.onErrorContainer,
+      ),
       EstadoOrden.enProceso => (
-          esquema.tertiaryContainer,
-          esquema.onTertiaryContainer,
-        ),
+        esquema.tertiaryContainer,
+        esquema.onTertiaryContainer,
+      ),
       EstadoOrden.entregado => (
-          esquema.secondaryContainer,
-          esquema.onSecondaryContainer,
-        ),
+        esquema.secondaryContainer,
+        esquema.onSecondaryContainer,
+      ),
     };
 
     return Container(
