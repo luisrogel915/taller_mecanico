@@ -66,33 +66,37 @@ void main() {
       expect(controller.hayDatos, isFalse);
     });
 
-    test('ignora una segunda carga mientras la primera está en curso', () async {
-      var llamadas = 0;
-      final completer = Completer<List<String>>();
-      final controller = ListaController<String>(
-        cargar: () {
-          llamadas++;
-          return completer.future;
-        },
-      );
-      addTearDown(controller.dispose);
+    test(
+      'ignora una segunda carga mientras la primera está en curso',
+      () async {
+        var llamadas = 0;
+        final completer = Completer<List<String>>();
+        final controller = ListaController<String>(
+          cargar: () {
+            llamadas++;
+            return completer.future;
+          },
+        );
+        addTearDown(controller.dispose);
 
-      final primera = controller.recargar();
-      final segunda = controller.recargar();
+        final primera = controller.recargar();
+        final segunda = controller.recargar();
 
-      expect(llamadas, 1);
+        expect(llamadas, 1);
 
-      completer.complete(['dato']);
-      await primera;
-      await segunda;
+        completer.complete(['dato']);
+        await primera;
+        await segunda;
 
-      expect(controller.datos, ['dato']);
-    });
+        expect(controller.datos, ['dato']);
+      },
+    );
   });
 
   group('AsyncView', () {
-    testWidgets('muestra CircularProgressIndicator mientras carga',
-        (tester) async {
+    testWidgets('muestra CircularProgressIndicator mientras carga', (
+      tester,
+    ) async {
       final completer = Completer<List<Cliente>>();
       final controller = ListaController<Cliente>(
         cargar: () => completer.future,
@@ -121,8 +125,9 @@ void main() {
       expect(find.text('Datos cargados'), findsOneWidget);
     });
 
-    testWidgets('muestra el mensaje de error cuando la carga falla',
-        (tester) async {
+    testWidgets('muestra el mensaje de error cuando la carga falla', (
+      tester,
+    ) async {
       final completer = Completer<List<Cliente>>();
       final controller = ListaController<Cliente>(
         cargar: () => completer.future,
@@ -148,8 +153,9 @@ void main() {
       expect(find.text('No se pudo leer la tabla'), findsOneWidget);
     });
 
-    testWidgets('muestra el estado vacío cuando no hay resultados',
-        (tester) async {
+    testWidgets('muestra el estado vacío cuando no hay resultados', (
+      tester,
+    ) async {
       final controller = ListaController<Cliente>(
         cargar: () async => const <Cliente>[],
       );
@@ -210,18 +216,9 @@ void main() {
     });
 
     test('encuentra ignorando acentos y mayúsculas', () {
-      expect(
-        coincideConBusqueda('perez', ['Luis Pérez']),
-        isTrue,
-      );
-      expect(
-        coincideConBusqueda('PEREZ', ['Luis Pérez']),
-        isTrue,
-      );
-      expect(
-        coincideConBusqueda('ruiz', ['Luis Pérez']),
-        isFalse,
-      );
+      expect(coincideConBusqueda('perez', ['Luis Pérez']), isTrue);
+      expect(coincideConBusqueda('PEREZ', ['Luis Pérez']), isTrue);
+      expect(coincideConBusqueda('ruiz', ['Luis Pérez']), isFalse);
       expect(
         coincideConBusqueda('', ['Luis Pérez']),
         isTrue,
@@ -235,10 +232,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: ClientesListScreen(
-            servicio: _FakeClienteService(clientes: [
-              _cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz'),
-              _cliente(id: 2, nombre: 'Luis', apellido: 'Pérez'),
-            ]),
+            servicio: _FakeClienteService(
+              clientes: [
+                _cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz'),
+                _cliente(id: 2, nombre: 'Luis', apellido: 'Pérez'),
+              ],
+            ),
           ),
         ),
       );
@@ -275,8 +274,9 @@ void main() {
       expect(find.text('No se pudo leer los clientes'), findsOneWidget);
     });
 
-    testWidgets('pide confirmación antes de eliminar un cliente',
-        (tester) async {
+    testWidgets('pide confirmación antes de eliminar un cliente', (
+      tester,
+    ) async {
       final servicio = _FakeClienteService(
         clientes: [_cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz')],
       );
@@ -311,15 +311,16 @@ void main() {
       expect(servicio.eliminados, [1]);
     });
 
-    testWidgets('filtra en tiempo real sin distinguir acentos',
-        (tester) async {
+    testWidgets('filtra en tiempo real sin distinguir acentos', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: ClientesListScreen(
-            servicio: _FakeClienteService(clientes: [
-              _cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz'),
-              _cliente(id: 2, nombre: 'Luis', apellido: 'Pérez'),
-            ]),
+            servicio: _FakeClienteService(
+              clientes: [
+                _cliente(id: 1, nombre: 'Ana', apellido: 'Ruiz'),
+                _cliente(id: 2, nombre: 'Luis', apellido: 'Pérez'),
+              ],
+            ),
           ),
         ),
       );
@@ -339,8 +340,9 @@ void main() {
       expect(find.text('Luis Pérez'), findsOneWidget);
     });
 
-    testWidgets('el cliente nuevo aparece en la lista tras guardarlo',
-        (tester) async {
+    testWidgets('el cliente nuevo aparece en la lista tras guardarlo', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       final servicio = _FakeClienteService();
@@ -358,14 +360,8 @@ void main() {
 
       expect(find.text('Nuevo cliente'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const Key('campo-nombre')),
-        'Carlos',
-      );
-      await tester.enterText(
-        find.byKey(const Key('campo-apellido')),
-        'Gómez',
-      );
+      await tester.enterText(find.byKey(const Key('campo-nombre')), 'Carlos');
+      await tester.enterText(find.byKey(const Key('campo-apellido')), 'Gómez');
       await tester.enterText(
         find.byKey(const Key('campo-telefono')),
         '3009998888',
@@ -381,8 +377,9 @@ void main() {
   });
 
   group('VehiculosListScreen', () {
-    testWidgets('el vehículo nuevo aparece en la lista tras guardarlo',
-        (tester) async {
+    testWidgets('el vehículo nuevo aparece en la lista tras guardarlo', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       final vehiculoService = _FakeVehiculoService();
@@ -451,20 +448,22 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 1,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-              _orden(
-                id: 2,
-                estado: EstadoOrden.entregado,
-                marca: 'Mazda',
-                modelo: '3',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 1,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+                _orden(
+                  id: 2,
+                  estado: EstadoOrden.entregado,
+                  marca: 'Mazda',
+                  modelo: '3',
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -478,20 +477,22 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 1,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-              _orden(
-                id: 2,
-                estado: EstadoOrden.entregado,
-                marca: 'Mazda',
-                modelo: '3',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 1,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+                _orden(
+                  id: 2,
+                  estado: EstadoOrden.entregado,
+                  marca: 'Mazda',
+                  modelo: '3',
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -504,20 +505,23 @@ void main() {
       expect(find.text('Mazda 3'), findsNothing);
     });
 
-    testWidgets('muestra el saldo pendiente cuando la orden tiene anticipo',
-        (tester) async {
+    testWidgets('muestra el saldo pendiente cuando la orden tiene anticipo', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 1,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-                anticipo: 100000,
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 1,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                  anticipo: 100000,
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -527,19 +531,22 @@ void main() {
       expect(find.text(r'Saldo $350000.00'), findsOneWidget);
     });
 
-    testWidgets('no muestra el saldo si la orden no tiene anticipo',
-        (tester) async {
+    testWidgets('no muestra el saldo si la orden no tiene anticipo', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 1,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 1,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -557,20 +564,22 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 1,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-              _orden(
-                id: 2,
-                estado: EstadoOrden.entregado,
-                marca: 'Mazda',
-                modelo: '3',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 1,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+                _orden(
+                  id: 2,
+                  estado: EstadoOrden.entregado,
+                  marca: 'Mazda',
+                  modelo: '3',
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -584,14 +593,12 @@ void main() {
 
       expect(find.text('Mazda 3'), findsNothing);
       expect(find.text('Toyota Corolla'), findsNothing);
-      expect(
-        find.text('No hay órdenes en este estado'),
-        findsOneWidget,
-      );
+      expect(find.text('No hay órdenes en este estado'), findsOneWidget);
     });
 
-    testWidgets('la orden nueva aparece en la lista tras guardarla',
-        (tester) async {
+    testWidgets('la orden nueva aparece en la lista tras guardarla', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       final ordenService = _FakeOrdenService(vehiculos: [_vehiculo()]);
@@ -620,10 +627,7 @@ void main() {
       await tester.tap(find.text('Toyota Corolla · ABC123').last);
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('campo-costo')),
-        '150000',
-      );
+      await tester.enterText(find.byKey(const Key('campo-costo')), '150000');
       await tester.tap(find.text('Registrar orden'));
       await tester.pumpAndSettle();
 
@@ -637,14 +641,16 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
             ordenServicioService: _FakeOrdenServicioService(),
@@ -677,24 +683,27 @@ void main() {
       expect(impresor.nombre, 'recibo-orden-7.pdf');
     });
 
-    testWidgets('la casilla de contacto viene marcada e incluye los datos',
-        (tester) async {
+    testWidgets('la casilla de contacto viene marcada e incluye los datos', (
+      tester,
+    ) async {
       final impresor = _FakeImpresor();
 
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-                telefono: '3001234567',
-                correo: 'ana@correo.com',
-                direccion: 'Calle 1 #2-3',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                  telefono: '3001234567',
+                  correo: 'ana@correo.com',
+                  direccion: 'Calle 1 #2-3',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
             ordenServicioService: _FakeOrdenServicioService(),
@@ -727,24 +736,27 @@ void main() {
       expect(texto, contains('#2-3'));
     });
 
-    testWidgets('desmarcar la casilla de contacto la quita del recibo',
-        (tester) async {
+    testWidgets('desmarcar la casilla de contacto la quita del recibo', (
+      tester,
+    ) async {
       final impresor = _FakeImpresor();
 
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-                telefono: '3001234567',
-                correo: 'ana@correo.com',
-                direccion: 'Calle 1 #2-3',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                  telefono: '3001234567',
+                  correo: 'ana@correo.com',
+                  direccion: 'Calle 1 #2-3',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
             ordenServicioService: _FakeOrdenServicioService(),
@@ -777,19 +789,22 @@ void main() {
       expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
     });
 
-    testWidgets('el diálogo precarga los datos del taller guardados',
-        (tester) async {
+    testWidgets('el diálogo precarga los datos del taller guardados', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
             impresor: _FakeImpresor(),
             tallerService: TallerServiceEnMemoria(
               const TallerConfig(
@@ -822,14 +837,16 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
             ordenServicioService: _FakeOrdenServicioService(),
@@ -857,14 +874,16 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: taller,
             ordenServicioService: _FakeOrdenServicioService(),
@@ -895,22 +914,25 @@ void main() {
       expect(impresor.bytes, isNotNull);
     });
 
-    testWidgets('desmarcar "Recordar" no guarda los datos del taller',
-        (tester) async {
+    testWidgets('desmarcar "Recordar" no guarda los datos del taller', (
+      tester,
+    ) async {
       final impresor = _FakeImpresor();
       final taller = TallerServiceEnMemoria();
 
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: taller,
             ordenServicioService: _FakeOrdenServicioService(),
@@ -941,21 +963,24 @@ void main() {
       expect(impresor.bytes, isNotNull);
     });
 
-    testWidgets('exige el nombre del taller para generar el recibo',
-        (tester) async {
+    testWidgets('exige el nombre del taller para generar el recibo', (
+      tester,
+    ) async {
       final impresor = _FakeImpresor();
 
       await tester.pumpWidget(
         MaterialApp(
           home: OrdenesListScreen(
-            servicio: _FakeOrdenService(ordenes: [
-              _orden(
-                id: 7,
-                estado: EstadoOrden.pendiente,
-                marca: 'Toyota',
-                modelo: 'Corolla',
-              ),
-            ]),
+            servicio: _FakeOrdenService(
+              ordenes: [
+                _orden(
+                  id: 7,
+                  estado: EstadoOrden.pendiente,
+                  marca: 'Toyota',
+                  modelo: 'Corolla',
+                ),
+              ],
+            ),
             impresor: impresor,
             tallerService: TallerServiceEnMemoria(),
             ordenServicioService: _FakeOrdenServicioService(),
@@ -972,10 +997,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Generar recibo'));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('El nombre del taller es obligatorio'),
-        findsOneWidget,
-      );
+      expect(find.text('El nombre del taller es obligatorio'), findsOneWidget);
       expect(find.text('Datos del taller'), findsOneWidget);
       expect(impresor.bytes, isNull);
     });
@@ -1002,46 +1024,57 @@ void main() {
 
       expect(bytes.length, greaterThan(500));
       expect(utf8.decode(bytes.sublist(0, 4)), '%PDF');
-      expect(ReciboService.nombreArchivo(_orden(
-        id: 3,
-        estado: EstadoOrden.enProceso,
-        marca: 'Toyota',
-        modelo: 'Corolla',
-      )), 'recibo-orden-3.pdf');
-    });
-
-    test('el recibo muestra el kilometraje, el costo, el anticipo y el saldo',
-        () async {
-      final servicio = const ReciboService();
-
-      final bytes = await servicio.generarRecibo(
-        _orden(
-          id: 3,
-          estado: EstadoOrden.enProceso,
-          marca: 'Toyota',
-          modelo: 'Corolla',
-          anticipo: 111111.11,
-          kilometraje: 12345,
-        ),
-        datos: const TallerConfig(
-          nombre: 'Taller Uno',
-          nit: 'NIT-1',
-          telefono: '5555-5555',
-        ),
-      );
-
-      final texto = _textoDelPdf(bytes);
-
-      expect(texto, contains('12345'), reason: 'Falta el kilometraje de ingreso');
-      expect(texto, contains('450000.00'), reason: 'Falta el costo total');
-      expect(texto, contains('111111.11'), reason: 'Falta el anticipo');
       expect(
-        texto,
-        contains('338888.89'),
-        reason: 'Falta el saldo pendiente (450000 - 111111.11)',
+        ReciboService.nombreArchivo(
+          _orden(
+            id: 3,
+            estado: EstadoOrden.enProceso,
+            marca: 'Toyota',
+            modelo: 'Corolla',
+          ),
+        ),
+        'recibo-orden-3.pdf',
       );
-      expect(texto, contains('SALDO'), reason: 'Falta el rótulo del saldo');
     });
+
+    test(
+      'el recibo muestra el kilometraje, el costo, el anticipo y el saldo',
+      () async {
+        final servicio = const ReciboService();
+
+        final bytes = await servicio.generarRecibo(
+          _orden(
+            id: 3,
+            estado: EstadoOrden.enProceso,
+            marca: 'Toyota',
+            modelo: 'Corolla',
+            anticipo: 111111.11,
+            kilometraje: 12345,
+          ),
+          datos: const TallerConfig(
+            nombre: 'Taller Uno',
+            nit: 'NIT-1',
+            telefono: '5555-5555',
+          ),
+        );
+
+        final texto = _textoDelPdf(bytes);
+
+        expect(
+          texto,
+          contains('12345'),
+          reason: 'Falta el kilometraje de ingreso',
+        );
+        expect(texto, contains('450000.00'), reason: 'Falta el costo total');
+        expect(texto, contains('111111.11'), reason: 'Falta el anticipo');
+        expect(
+          texto,
+          contains('338888.89'),
+          reason: 'Falta el saldo pendiente (450000 - 111111.11)',
+        );
+        expect(texto, contains('SALDO'), reason: 'Falta el rótulo del saldo');
+      },
+    );
 
     test('el recibo muestra el NIT del cliente', () async {
       final servicio = const ReciboService();
@@ -1098,61 +1131,69 @@ void main() {
       );
     });
 
-    test('el recibo muestra teléfono, correo y dirección del cliente',
-        () async {
-      final servicio = const ReciboService();
+    test(
+      'el recibo muestra teléfono, correo y dirección del cliente',
+      () async {
+        final servicio = const ReciboService();
 
-      final bytes = await servicio.generarRecibo(
-        _orden(
-          id: 3,
-          estado: EstadoOrden.enProceso,
-          marca: 'Toyota',
-          modelo: 'Corolla',
-          telefono: '3001234567',
-          correo: 'ana@correo.com',
-          direccion: 'Calle 1 #2-3',
-        ),
-        datos: const TallerConfig(nombre: 'Taller Uno'),
-      );
+        final bytes = await servicio.generarRecibo(
+          _orden(
+            id: 3,
+            estado: EstadoOrden.enProceso,
+            marca: 'Toyota',
+            modelo: 'Corolla',
+            telefono: '3001234567',
+            correo: 'ana@correo.com',
+            direccion: 'Calle 1 #2-3',
+          ),
+          datos: const TallerConfig(nombre: 'Taller Uno'),
+        );
 
-      final texto = _textoDelPdf(bytes);
+        final texto = _textoDelPdf(bytes);
 
-      expect(texto, contains('3001234567'), reason: 'Falta el teléfono');
-      expect(texto, contains('ana@correo.com'), reason: 'Falta el correo');
-      expect(texto, contains('Calle'), reason: 'Falta la dirección');
-      expect(texto, contains('#2-3'), reason: 'Falta la dirección');
-      expect(texto, contains('Ana'), reason: 'Falta el nombre del cliente');
-      expect(texto, contains('Ruiz'), reason: 'Falta el apellido del cliente');
-    });
+        expect(texto, contains('3001234567'), reason: 'Falta el teléfono');
+        expect(texto, contains('ana@correo.com'), reason: 'Falta el correo');
+        expect(texto, contains('Calle'), reason: 'Falta la dirección');
+        expect(texto, contains('#2-3'), reason: 'Falta la dirección');
+        expect(texto, contains('Ana'), reason: 'Falta el nombre del cliente');
+        expect(
+          texto,
+          contains('Ruiz'),
+          reason: 'Falta el apellido del cliente',
+        );
+      },
+    );
 
-    test('sin la casilla de contacto no imprime el contacto del cliente',
-        () async {
-      final servicio = const ReciboService();
+    test(
+      'sin la casilla de contacto no imprime el contacto del cliente',
+      () async {
+        final servicio = const ReciboService();
 
-      final bytes = await servicio.generarRecibo(
-        _orden(
-          id: 3,
-          estado: EstadoOrden.enProceso,
-          marca: 'Toyota',
-          modelo: 'Corolla',
-          telefono: '3001234567',
-          correo: 'ana@correo.com',
-          direccion: 'Calle 1 #2-3',
-        ),
-        datos: const TallerConfig(nombre: 'Taller Uno'),
-        incluirContactoCliente: false,
-      );
+        final bytes = await servicio.generarRecibo(
+          _orden(
+            id: 3,
+            estado: EstadoOrden.enProceso,
+            marca: 'Toyota',
+            modelo: 'Corolla',
+            telefono: '3001234567',
+            correo: 'ana@correo.com',
+            direccion: 'Calle 1 #2-3',
+          ),
+          datos: const TallerConfig(nombre: 'Taller Uno'),
+          incluirContactoCliente: false,
+        );
 
-      final texto = _textoDelPdf(bytes);
+        final texto = _textoDelPdf(bytes);
 
-      expect(texto, isNot(contains('3001234567')));
-      expect(texto, isNot(contains('ana@correo.com')));
-      expect(texto, isNot(contains('Calle')));
-      expect(texto, isNot(contains('#2-3')));
-      expect(texto, contains('Ana'), reason: 'El nombre siempre aparece');
-      expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
-      expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
-    });
+        expect(texto, isNot(contains('3001234567')));
+        expect(texto, isNot(contains('ana@correo.com')));
+        expect(texto, isNot(contains('Calle')));
+        expect(texto, isNot(contains('#2-3')));
+        expect(texto, contains('Ana'), reason: 'El nombre siempre aparece');
+        expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
+        expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
+      },
+    );
 
     test('sin datos de contacto no imprime etiquetas vacías', () async {
       final servicio = const ReciboService();
@@ -1179,45 +1220,55 @@ void main() {
       expect(texto, contains('Ruiz'), reason: 'El apellido siempre aparece');
       expect(texto, contains('C/F'), reason: 'El NIT / C/F siempre aparece');
     });
-    test('muestra el detalle de servicios cuando la orden tiene l?neas',
-        () async {
-      final servicio = const ReciboService();
+    test(
+      'muestra el detalle de servicios cuando la orden tiene líneas',
+      () async {
+        final servicio = const ReciboService();
 
-      final bytes = await servicio.generarRecibo(
-        _orden(
-          id: 7,
-          estado: EstadoOrden.enProceso,
-          marca: 'Toyota',
-          modelo: 'Corolla',
-        ),
-        datos: const TallerConfig(nombre: 'Taller Uno'),
-        servicios: const [
-          OrdenServicio(
-            ordenId: 7,
-            nombre: 'Cambio de aceite',
-            precio: 150,
-            cantidad: 2,
+        final bytes = await servicio.generarRecibo(
+          _orden(
+            id: 7,
+            estado: EstadoOrden.enProceso,
+            marca: 'Toyota',
+            modelo: 'Corolla',
           ),
-          OrdenServicio(
-            ordenId: 7,
-            nombre: 'Alineaci?n',
-            precio: 75.5,
-            cantidad: 1,
-          ),
-        ],
-      );
+          datos: const TallerConfig(nombre: 'Taller Uno'),
+          servicios: const [
+            OrdenServicio(
+              ordenId: 7,
+              nombre: 'Cambio de aceite',
+              precio: 150,
+              cantidad: 2,
+            ),
+            OrdenServicio(
+              ordenId: 7,
+              nombre: 'Alineación',
+              precio: 75.5,
+              cantidad: 1,
+            ),
+          ],
+        );
 
-      final texto = _textoDelPdf(bytes);
+        final texto = _textoDelPdf(bytes);
 
-      expect(texto, contains('Cambio de aceite'));
-      expect(texto, contains('Alineaci'));
-      expect(texto, contains('2'), reason: 'Falta la cantidad');
-      expect(texto, contains('150.00'), reason: 'Falta el precio');
-      expect(texto, contains('300.00'), reason: 'Falta el subtotal');
-      expect(texto, contains('75.50'));
-      expect(texto, contains('450000.00'), reason: 'Falta el total de la orden');
-      expect(texto, contains('Servicios'), reason: 'Falta la secci?n de servicios');
-    });
+        expect(texto, contains('Cambio de aceite'));
+        expect(texto, contains('Alineación'));
+        expect(texto, contains('2'), reason: 'Falta la cantidad');
+        expect(texto, contains('150.00'), reason: 'Falta el precio');
+        expect(texto, contains('300.00'), reason: 'Falta el subtotal');
+        expect(texto, contains('75.50'));
+        expect(
+          texto,
+          contains('450000.00'),
+          reason: 'Falta el total de la orden',
+        );
+        expect(
+          texto,
+          contains('Servicios'),
+          reason: 'Falta la sección de servicios',
+        );
+      },
+    );
 
     test('sin servicios el recibo queda como antes', () async {
       final servicio = const ReciboService();
@@ -1253,11 +1304,11 @@ void main() {
           marca: 'Toyota',
           modelo: 'Corolla',
         ),
-        datos: const TallerConfig(nombre: 'Taller ?and?'),
+        datos: const TallerConfig(nombre: 'Taller ñandú'),
         servicios: const [
           OrdenServicio(
             ordenId: 9,
-            nombre: 'Diagn?stico el?ctrico y ba?o de ?and?',
+            nombre: 'Diagnóstico eléctrico y baño de ñandú',
             precio: 100,
             cantidad: 1,
           ),
@@ -1266,8 +1317,8 @@ void main() {
 
       final texto = _textoDelPdf(bytes);
 
-      expect(texto, contains('Diagn?stico el?ctrico y ba?o de ?and?'));
-      expect(texto, contains('Taller ?and?'));
+      expect(texto, contains('Diagnóstico eléctrico y baño de ñandú'));
+      expect(texto, contains('Taller ñandú'));
     });
   });
 
@@ -1348,14 +1399,12 @@ void main() {
       expect(find.text('Ingresa un correo válido'), findsOneWidget);
     });
 
-    testWidgets('guarda el cliente con los datos del formulario',
-        (tester) async {
+    testWidgets('guarda el cliente con los datos del formulario', (
+      tester,
+    ) async {
       final servicio = _FakeClienteService();
 
-      await _abrirFormulario(
-        tester,
-        ClienteFormScreen(servicio: servicio),
-      );
+      await _abrirFormulario(tester, ClienteFormScreen(servicio: servicio));
 
       await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
       await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
@@ -1411,10 +1460,7 @@ void main() {
     testWidgets('guarda C/F cuando el NIT se deja vacío', (tester) async {
       final servicio = _FakeClienteService();
 
-      await _abrirFormulario(
-        tester,
-        ClienteFormScreen(servicio: servicio),
-      );
+      await _abrirFormulario(tester, ClienteFormScreen(servicio: servicio));
 
       await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
       await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
@@ -1434,10 +1480,7 @@ void main() {
     testWidgets('guarda el NIT que escribe el usuario', (tester) async {
       final servicio = _FakeClienteService();
 
-      await _abrirFormulario(
-        tester,
-        ClienteFormScreen(servicio: servicio),
-      );
+      await _abrirFormulario(tester, ClienteFormScreen(servicio: servicio));
 
       await tester.enterText(find.byKey(const Key('campo-nombre')), 'Ana');
       await tester.enterText(find.byKey(const Key('campo-apellido')), 'Ruiz');
@@ -1445,10 +1488,7 @@ void main() {
         find.byKey(const Key('campo-telefono')),
         '3001234567',
       );
-      await tester.enterText(
-        find.byKey(const Key('campo-nit')),
-        '9001234567',
-      );
+      await tester.enterText(find.byKey(const Key('campo-nit')), '9001234567');
 
       await tester.tap(find.text('Registrar cliente'));
       await tester.pumpAndSettle();
@@ -1499,7 +1539,8 @@ void main() {
       expect(
         find.text('1234.567'),
         findsOneWidget,
-        reason: 'La columna costo es numeric: redondear a 2 decimales '
+        reason:
+            'La columna costo es numeric: redondear a 2 decimales '
             'modificaría el dato real al guardar',
       );
     });
@@ -1525,18 +1566,16 @@ void main() {
 
       // Con el costo rellenado la validación del formulario pasa y el
       // guardián de "selecciona el vehículo" es el que avisa.
-      await tester.enterText(
-        find.byKey(const Key('campo-costo')),
-        '150000',
-      );
+      await tester.enterText(find.byKey(const Key('campo-costo')), '150000');
       await tester.tap(find.text('Registrar orden'));
       await tester.pumpAndSettle();
 
       expect(find.text('Selecciona el vehículo de la orden'), findsOneWidget);
     });
 
-    testWidgets('añade el texto dictado a la descripción del caso',
-        (tester) async {
+    testWidgets('añade el texto dictado a la descripción del caso', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       final voz = VozServiceSimulado()
@@ -1568,26 +1607,29 @@ void main() {
       );
     });
 
-    testWidgets('oculta el micrófono si el servicio de voz no está disponible',
-        (tester) async {
-      _superficieAmplia(tester);
+    testWidgets(
+      'oculta el micrófono si el servicio de voz no está disponible',
+      (tester) async {
+        _superficieAmplia(tester);
 
-      await _abrirFormulario(
-        tester,
-        OrdenFormScreen(
-          ordenService: _FakeOrdenService(),
-          vehiculoService: _FakeVehiculoService([_vehiculo()]),
-          vozService: VozServiceSimulado(hayVoz: false),
-        ),
-      );
+        await _abrirFormulario(
+          tester,
+          OrdenFormScreen(
+            ordenService: _FakeOrdenService(),
+            vehiculoService: _FakeVehiculoService([_vehiculo()]),
+            vozService: VozServiceSimulado(hayVoz: false),
+          ),
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.mic_rounded), findsNothing);
-    });
+        expect(find.byIcon(Icons.mic_rounded), findsNothing);
+      },
+    );
 
-    testWidgets('muestra los campos de kilometraje y de anticipo',
-        (tester) async {
+    testWidgets('muestra los campos de kilometraje y de anticipo', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       await _abrirFormulario(
@@ -1603,7 +1645,9 @@ void main() {
       expect(find.byKey(const Key('campo-anticipo')), findsOneWidget);
     });
 
-    testWidgets('calcula el saldo pendiente mientras se escribe', (tester) async {
+    testWidgets('calcula el saldo pendiente mientras se escribe', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       await _abrirFormulario(
@@ -1626,8 +1670,9 @@ void main() {
       expect(find.text(r'$350000.00'), findsOneWidget);
     });
 
-    testWidgets('avisa cuando el anticipo supera el costo estimado',
-        (tester) async {
+    testWidgets('avisa cuando el anticipo supera el costo estimado', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       await _abrirFormulario(
@@ -1647,8 +1692,9 @@ void main() {
       expect(find.text(r'-$500.00'), findsOneWidget);
     });
 
-    testWidgets('rechaza un kilometraje que no es un número entero',
-        (tester) async {
+    testWidgets('rechaza un kilometraje que no es un número entero', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       await _abrirFormulario(
@@ -1685,18 +1731,16 @@ void main() {
         ),
       );
 
-      await tester.enterText(
-        find.byKey(const Key('campo-anticipo')),
-        '-5000',
-      );
+      await tester.enterText(find.byKey(const Key('campo-anticipo')), '-5000');
       await tester.tap(find.text('Registrar orden'));
       await tester.pumpAndSettle();
 
       expect(find.text('El anticipo no puede ser negativo'), findsOneWidget);
     });
 
-    testWidgets('guarda el kilometraje y el anticipo de la orden',
-        (tester) async {
+    testWidgets('guarda el kilometraje y el anticipo de la orden', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       final servicio = _FakeOrdenService(vehiculos: [_vehiculo()]);
@@ -1717,7 +1761,10 @@ void main() {
 
       await tester.enterText(find.byKey(const Key('campo-costo')), '450000');
       await tester.enterText(find.byKey(const Key('campo-anticipo')), '100000');
-      await tester.enterText(find.byKey(const Key('campo-kilometraje')), '45000');
+      await tester.enterText(
+        find.byKey(const Key('campo-kilometraje')),
+        '45000',
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Registrar orden'));
@@ -1730,8 +1777,9 @@ void main() {
       expect(guardada.saldoPendiente, 350000.0);
     });
 
-    testWidgets('deja el kilometraje vacío si el usuario no lo escribe',
-        (tester) async {
+    testWidgets('deja el kilometraje vacío si el usuario no lo escribe', (
+      tester,
+    ) async {
       _superficieAmplia(tester);
 
       final servicio = _FakeOrdenService(vehiculos: [_vehiculo()]);
@@ -1804,9 +1852,9 @@ Future<void> _abrirFormulario(WidgetTester tester, Widget formulario) async {
         builder: (context) => Scaffold(
           body: Center(
             child: ElevatedButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => formulario),
-              ),
+              onPressed: () => Navigator.of(
+                context,
+              ).push(MaterialPageRoute<void>(builder: (_) => formulario)),
               child: const Text('Abrir'),
             ),
           ),
@@ -1898,10 +1946,8 @@ Vehiculo _vehiculo({
 
 /// ClienteService falso: no toca la red y devuelve datos en memoria.
 class _FakeClienteService extends ClienteService {
-  _FakeClienteService({
-    List<Cliente> clientes = const [],
-    this.fallido = false,
-  }) : clientes = List<Cliente>.of(clientes);
+  _FakeClienteService({List<Cliente> clientes = const [], this.fallido = false})
+    : clientes = List<Cliente>.of(clientes);
 
   final List<Cliente> clientes;
   final bool fallido;
@@ -1939,7 +1985,7 @@ class _FakeClienteService extends ClienteService {
 /// VehiculoService falso: no toca la red y devuelve datos en memoria.
 class _FakeVehiculoService extends VehiculoService {
   _FakeVehiculoService([List<Vehiculo>? vehiculos])
-      : vehiculos = List<Vehiculo>.of(vehiculos ?? const []);
+    : vehiculos = List<Vehiculo>.of(vehiculos ?? const []);
 
   final List<Vehiculo> vehiculos;
 
@@ -2054,14 +2100,14 @@ String _textoDelPdf(Uint8List bytes) {
     final fin = _indiceDe(datos, 'endstream', inicio);
     if (fin < 0) break;
 
-    // El contenido empieza tras "stream" y su salto de l?nea.
+    // El contenido empieza tras "stream" y su salto de línea.
     var contenido = inicio + 'stream'.length;
     while (contenido < fin &&
         (datos[contenido] == 0x0d || datos[contenido] == 0x0a)) {
       contenido++;
     }
 
-    // Y termina antes del salto de l?nea que precede a "endstream".
+    // Y termina antes del salto de línea que precede a "endstream".
     var finContenido = fin;
     while (finContenido > contenido &&
         (datos[finContenido - 1] == 0x0d || datos[finContenido - 1] == 0x0a)) {
@@ -2082,7 +2128,7 @@ String _textoDelPdf(Uint8List bytes) {
     pos = fin + 'endstream'.length;
   }
 
-  // Las fuentes TrueType con codificaci?n Identity-H guardan el texto como
+  // Las fuentes TrueType con codificación Identity-H guardan el texto como
   // CIDs hex (<0001...>) mapeados por un ToUnicode CMap. Decodificamos esos
   // hex para que las aserciones puedan leer el contenido real.
   final mapas = <Map<String, String>>[];
@@ -2141,7 +2187,9 @@ String _textoDelPdf(Uint8List bytes) {
   }
 
   return texto.toString();
-}/// Devuelve la posición de [texto] dentro de [datos], o -1 si no aparece.
+}
+
+/// Devuelve la posición de [texto] dentro de [datos], o -1 si no aparece.
 int _indiceDe(Uint8List datos, String texto, int desde) {
   final patrono = latin1.encode(texto);
 

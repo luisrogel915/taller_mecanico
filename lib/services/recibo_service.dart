@@ -30,8 +30,8 @@ class ReciboService {
   /// Con [incluirContactoCliente] en `false` el recibo omite el teléfono, el
   /// correo y la dirección del cliente. Cuando está en `true`, los datos de
   /// contacto que falten tampoco se imprimen.
-  /// [servicios] son las l?neas de servicio de la orden. Cuando hay l?neas se
-  /// muestra una tabla de detalle; cuando est? vac?o el recibo queda igual que
+  /// [servicios] son las líneas de servicio de la orden. Cuando hay líneas se
+  /// muestra una tabla de detalle; cuando está vacío el recibo queda igual que
   /// antes.
   Future<Uint8List> generarRecibo(
     OrdenDeTrabajo orden, {
@@ -154,10 +154,7 @@ class ReciboService {
               fontStyle: pw.FontStyle.italic,
             ),
           ),
-          if (foto != null) ...[
-            pw.SizedBox(height: 16),
-            _fotoVehiculo(foto),
-          ],
+          if (foto != null) ...[pw.SizedBox(height: 16), _fotoVehiculo(foto)],
         ],
       ),
     );
@@ -199,7 +196,10 @@ class ReciboService {
             ),
             pw.SizedBox(width: 12),
             pw.Container(
-              padding: const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              padding: const pw.EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
               decoration: pw.BoxDecoration(
                 border: pw.Border.all(color: PdfColors.grey400),
                 borderRadius: pw.BorderRadius.circular(6),
@@ -328,7 +328,10 @@ class ReciboService {
           ),
           headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
           cellStyle: const pw.TextStyle(fontSize: 9),
-          cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          cellPadding: const pw.EdgeInsets.symmetric(
+            horizontal: 6,
+            vertical: 4,
+          ),
           columnWidths: const {
             0: pw.FlexColumnWidth(3),
             1: pw.FlexColumnWidth(1),

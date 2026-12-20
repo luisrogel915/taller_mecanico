@@ -98,11 +98,8 @@ class OrdenDeTrabajoService {
   Future<OrdenDeTrabajo?> obtenerOrdenPorId(int id) async {
     return _ejecutar('obtener la orden', () async {
       final respuesta = await _consultar(
-        (select) => _db
-            .from('orden_de_trabajo')
-            .select(select)
-            .eq('id', id)
-            .limit(1),
+        (select) =>
+            _db.from('orden_de_trabajo').select(select).eq('id', id).limit(1),
       );
       if (respuesta.isEmpty) return null;
       return OrdenDeTrabajo.fromMap(respuesta.first);
@@ -156,11 +153,8 @@ class OrdenDeTrabajoService {
     return _ejecutar('actualizar la orden', () async {
       final respuesta = await _escribir(
         orden.toMap(),
-        (datos) => _db
-            .from('orden_de_trabajo')
-            .update(datos)
-            .eq('id', id)
-            .select(),
+        (datos) =>
+            _db.from('orden_de_trabajo').update(datos).eq('id', id).select(),
       );
       return OrdenDeTrabajo.fromMap(respuesta.single);
     });
@@ -168,7 +162,7 @@ class OrdenDeTrabajoService {
 
   /// Actualiza solo el costo de una orden existente.
   ///
-  /// Se usa para sincronizar el costo calculado desde las l?neas de servicio
+  /// Se usa para sincronizar el costo calculado desde las líneas de servicio
   /// sin sobrescribir otros campos del formulario que puedan no estar guardados.
   Future<void> actualizarCosto(int id, double costo) async {
     await _ejecutar('actualizar el costo de la orden', () async {
