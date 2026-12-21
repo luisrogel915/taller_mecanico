@@ -38,6 +38,20 @@ class OrdenServicioService {
   }
 
   /// Agrega una línea de servicio a una orden.
+  /// Obtiene líneas recientes para calcular atajos (más usadas).
+  ///
+  /// Se ordena por `id` descendente para poder tomar el precio más reciente.
+  Future<List<OrdenServicio>> obtenerLineasRecientes({int limite = 200}) async {
+    return _ejecutar('obtener los servicios recientes', () async {
+      final respuesta = await _db
+          .from('orden_servicios')
+          .select('*')
+          .order('id', ascending: false)
+          .limit(limite);
+      return respuesta.map(OrdenServicio.fromMap).toList();
+    });
+  }
+
   Future<OrdenServicio> agregar(OrdenServicio linea) async {
     return _ejecutar('agregar el servicio a la orden', () async {
       final datos = linea.toMap()..remove('id');

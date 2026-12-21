@@ -1,7 +1,9 @@
-/// Servicio ofrecido por el taller mecánico.
+import 'tipo_linea.dart';
+
+/// Servicio o repuesto del catálogo del taller.
 ///
 /// Mapea la tabla `public.servicios` de PostgreSQL:
-/// `id, nombre, descripcion, precio_base, activo, created_at`
+/// `id, nombre, descripcion, precio_base, activo, tipo, created_at`
 class Servicio {
   const Servicio({
     this.id,
@@ -9,6 +11,7 @@ class Servicio {
     this.descripcion,
     required this.precioBase,
     this.activo = true,
+    this.tipo = TipoLinea.servicio,
   });
 
   /// Identificador autoincremental. `null` en registros nuevos.
@@ -26,6 +29,9 @@ class Servicio {
   /// Indica si el servicio está disponible para usarse.
   final bool activo;
 
+  /// Tipo de ítem del catálogo: servicio o repuesto.
+  final TipoLinea tipo;
+
   /// Construye un servicio desde una fila de PostgreSQL.
   factory Servicio.fromMap(Map<String, dynamic> map) {
     return Servicio(
@@ -34,6 +40,7 @@ class Servicio {
       descripcion: _textoOpcional(map['descripcion']),
       precioBase: _toDouble(map['precio_base']) ?? 0,
       activo: _toBool(map['activo']),
+      tipo: TipoLinea.fromPostgres(map['tipo'] as String?),
     );
   }
 
@@ -46,6 +53,7 @@ class Servicio {
       'descripcion': descripcion,
       'precio_base': precioBase,
       'activo': activo,
+      'tipo': tipo.valorDb,
     };
     if (id != null) {
       map['id'] = id;
@@ -60,6 +68,7 @@ class Servicio {
     String? descripcion,
     double? precioBase,
     bool? activo,
+    TipoLinea? tipo,
   }) {
     return Servicio(
       id: id ?? this.id,
@@ -67,6 +76,7 @@ class Servicio {
       descripcion: descripcion ?? this.descripcion,
       precioBase: precioBase ?? this.precioBase,
       activo: activo ?? this.activo,
+      tipo: tipo ?? this.tipo,
     );
   }
 

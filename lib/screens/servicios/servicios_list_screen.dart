@@ -243,7 +243,7 @@ class _ServicioCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
-                    Icons.home_repair_service_outlined,
+                    servicio.tipo.icono,
                     color: inactivo
                         ? esquema.onSurfaceVariant
                         : esquema.onSecondaryContainer,
@@ -263,6 +263,23 @@ class _ServicioCard extends StatelessWidget {
                                 fontWeight: FontWeight.w600,
                               ),
                               overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: esquema.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              servicio.tipo.etiqueta,
+                              style: tema.textTheme.labelSmall?.copyWith(
+                                color: esquema.onSurfaceVariant,
+                              ),
                             ),
                           ),
                           if (inactivo) ...[
