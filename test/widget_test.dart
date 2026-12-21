@@ -1573,7 +1573,7 @@ void main() {
       expect(find.text('Selecciona el vehículo de la orden'), findsOneWidget);
     });
 
-    testWidgets('añade el texto dictado a la descripción del caso', (
+    testWidgets('añade el texto dictado al motivo de ingreso y observaciones', (
       tester,
     ) async {
       _superficieAmplia(tester);
@@ -2068,6 +2068,10 @@ class _FakeOrdenService extends OrdenDeTrabajoService {
 class _FakeOrdenServicioService extends OrdenServicioService {
   @override
   Future<List<OrdenServicio>> obtenerPorOrden(int ordenId) async => const [];
+
+  @override
+  Future<List<OrdenServicio>> obtenerLineasRecientes({int limite = 200}) async =>
+      const [];
 }
 
 class _FakeImpresor implements ImpresorService {

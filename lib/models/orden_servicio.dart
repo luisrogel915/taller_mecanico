@@ -1,7 +1,9 @@
-/// Línea de servicio asociada a una orden de trabajo.
+import 'tipo_linea.dart';
+
+/// Línea de servicio/repuesto asociada a una orden de trabajo.
 ///
 /// Mapea la tabla `public.orden_servicios` de PostgreSQL:
-/// `id, orden_id, servicio_id, nombre, precio, cantidad, created_at`
+/// `id, orden_id, servicio_id, nombre, precio, cantidad, tipo, factura_ref, created_at`
 class OrdenServicio {
   const OrdenServicio({
     this.id,
@@ -10,6 +12,8 @@ class OrdenServicio {
     required this.nombre,
     required this.precio,
     required this.cantidad,
+    this.tipo = TipoLinea.servicio,
+    this.facturaRef,
   });
 
   /// Identificador autoincremental. `null` en registros nuevos.
@@ -32,6 +36,12 @@ class OrdenServicio {
   /// Cantidad de unidades del servicio.
   final double cantidad;
 
+  /// Tipo de línea: servicio o repuesto.
+  final TipoLinea tipo;
+
+  /// Referencia de factura (opcional; normalmente usada en repuestos).
+  final String? facturaRef;
+
   /// Subtotal de la línea.
   double get subtotal => precio * cantidad;
 
@@ -44,6 +54,8 @@ class OrdenServicio {
       nombre: (map['nombre'] as String?) ?? '',
       precio: _toDouble(map['precio']) ?? 0,
       cantidad: _toDouble(map['cantidad']) ?? 0,
+      tipo: TipoLinea.fromPostgres(map['tipo'] as String?),
+      facturaRef: _textoOpcional(map['factura_ref']),
     );
   }
 
@@ -58,6 +70,8 @@ class OrdenServicio {
       'nombre': nombre,
       'precio': precio,
       'cantidad': cantidad,
+      'tipo': tipo.valorDb,
+      'factura_ref': facturaRef,
     };
   }
 
@@ -69,6 +83,9 @@ class OrdenServicio {
     String? nombre,
     double? precio,
     double? cantidad,
+    TipoLinea? tipo,
+    String? facturaRef,
+    bool limpiarFacturaRef = false,
   }) {
     return OrdenServicio(
       id: id ?? this.id,
@@ -77,6 +94,8 @@ class OrdenServicio {
       nombre: nombre ?? this.nombre,
       precio: precio ?? this.precio,
       cantidad: cantidad ?? this.cantidad,
+      tipo: tipo ?? this.tipo,
+      facturaRef: limpiarFacturaRef ? null : (facturaRef ?? this.facturaRef),
     );
   }
 
@@ -94,6 +113,13 @@ class OrdenServicio {
     if (valor is double) return valor;
     if (valor is num) return valor.toDouble();
     return double.tryParse(valor.toString());
+  }
+
+  /// Normaliza texto opcional: vacío o solo espacios => `null`.
+  static String? _textoOpcional(Object? valor) {
+    final texto = (valor as String?)?.trim();
+    if (texto == null || texto.isEmpty) return null;
+    return texto;
   }
 
   @override

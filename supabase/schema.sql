@@ -672,3 +672,16 @@ alter table orden_de_trabajo
   add column if not exists garantia_km integer,
   add column if not exists garantia_condiciones text,
   add column if not exists km_entrega integer;
+
+-- =====================================================
+-- Bloque 10: tipo de línea (servicio / repuesto) y factura de referencia
+-- =====================================================
+alter table orden_servicios
+  add column if not exists tipo text not null default 'servicio'
+    check (tipo in ('servicio', 'repuesto')),
+  add column if not exists factura_ref text;
+
+-- El catálogo también puede guardar repuestos frecuentes (para los atajos)
+alter table servicios
+  add column if not exists tipo text not null default 'servicio'
+    check (tipo in ('servicio', 'repuesto'));

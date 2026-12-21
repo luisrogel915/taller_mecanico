@@ -723,7 +723,7 @@ class _OrdenFormScreenState extends State<OrdenFormScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 maxLines: 4,
                 decoration: InputDecoration(
-                  labelText: 'Descripción del caso',
+                  labelText: 'Motivo de ingreso y observaciones',
                   prefixIcon: const Icon(Icons.description_outlined),
                   alignLabelWithHint: true,
                   suffixIcon: MicBoton(

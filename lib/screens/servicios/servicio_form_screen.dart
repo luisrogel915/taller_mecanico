@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/servicio.dart';
+import '../../models/tipo_linea.dart';
 import '../../services/servicio_service.dart';
 import '../../widgets/app_snack.dart';
 
@@ -35,6 +36,7 @@ class _ServicioFormScreenState extends State<ServicioFormScreen> {
         : _formatearPrecio(widget.servicio!.precioBase),
   );
 
+  late TipoLinea _tipo = widget.servicio?.tipo ?? TipoLinea.servicio;
   bool _guardando = false;
 
   @override
@@ -69,6 +71,7 @@ class _ServicioFormScreenState extends State<ServicioFormScreen> {
       descripcion: descripcion.isEmpty ? null : descripcion,
       precioBase: precio,
       activo: widget.servicio?.activo ?? true,
+      tipo: _tipo,
     );
 
     try {
@@ -100,6 +103,31 @@ class _ServicioFormScreenState extends State<ServicioFormScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
             children: [
+              Text(
+                'Tipo',
+                style: Theme.of(context).textTheme.labelLarge,
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<TipoLinea>(
+                key: const Key('campo-tipo-servicio'),
+                segments: const [
+                  ButtonSegment<TipoLinea>(
+                    value: TipoLinea.servicio,
+                    label: Text('Servicio'),
+                    icon: Icon(Icons.home_repair_service_outlined),
+                  ),
+                  ButtonSegment<TipoLinea>(
+                    value: TipoLinea.repuesto,
+                    label: Text('Repuesto'),
+                    icon: Icon(Icons.settings_suggest_outlined),
+                  ),
+                ],
+                selected: {_tipo},
+                onSelectionChanged: (seleccion) {
+                  setState(() => _tipo = seleccion.first);
+                },
+              ),
+              const SizedBox(height: 16),
               TextFormField(
                 key: const Key('campo-nombre'),
                 controller: _nombre,
